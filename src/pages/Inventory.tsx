@@ -1,0 +1,378 @@
+import { useState, useEffect } from 'react';
+import { useAuth } from '@/contexts/AuthContext';
+import { PAYS_LIST } from '@/types/auth';
+import { supabase } from '@/integrations/supabase/client';
+import { Card, CardContent } from '@/components/ui/card';
+import { useViewSettings } from '@/hooks/useModuleAccess';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from '@/components/ui/dialog';
+import { Label } from '@/components/ui/label';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Textarea } from '@/components/ui/textarea';
+import { BoxIcon, Search, Plus, ArrowUpRight, ArrowDownRight, AlertTriangle, Package, TrendingDown, RefreshCw } from 'lucide-react';
+import { useToast } from '@/hooks/use-toast';
+import type { Tables } from '@/integrations/supabase/types';
+
+type StockRow = Tables<'stock'>;
+type ProductRow = Tables<'products'>;
+type MovementRow = Tables<'stock_movements'>;
+
+interface StockWithProduct extends StockRow {
+  products: ProductRow;
+}
+
+interface MovementWithProduct extends MovementRow {
+  products: ProductRow;
+}
+
+const Inventory = () => {
+  const { selectedPaysId, user } = useAuth();
+  const { toast } = useToast();
+  const { isColumnVisible: v } = useViewSettings('inventory');
+  const [stockItems, setStockItems] = useState<StockWithProduct[]>([]);
+  const [movements, setMovements] = useState<MovementWithProduct[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [movementOpen, setMovementOpen] = useState(false);
+  const [mvtProduct, setMvtProduct] = useState('');
+  const [mvtType, setMvtType] = useState<'entree' | 'sortie'>('entree');
+  const [mvtQuantite, setMvtQuantite] = useState('');
+  const [mvtRaison, setMvtRaison] = useState('');
+
+  const getPaysName = (id: string) => PAYS_LIST.find(p => p.id === id)?.nom || id;
+
+  const fetchData = async () => {
+    setLoading(true);
+    let stockQuery = supabase.from('stock').select('*, products(*)').order('quantite', { ascending: true });
+    if (selectedPaysId !== 'all') stockQuery = stockQuery.eq('pays_id', selectedPaysId);
+    const { data: stockData } = await stockQuery;
+
+    let mvtQuery = supabase.from('stock_movements').select('*, products(*)').order('created_at', { ascending: false }).limit(50);
+    if (selectedPaysId !== 'all') mvtQuery = mvtQuery.eq('pays_id', selectedPaysId);
+    const { data: mvtData } = await mvtQuery;
+
+    setStockItems((stockData as StockWithProduct[]) || []);
+    setMovements((mvtData as MovementWithProduct[]) || []);
+    setLoading(false);
+  };
+
+  useEffect(() => { fetchData(); }, [selectedPaysId]);
+
+  // Realtime subscription for stock changes
+  useEffect(() => {
+    const channel = supabase.channel('stock-changes')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'stock' }, () => fetchData())
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [selectedPaysId]);
+
+  const filteredStock = stockItems.filter(s => {
+    const p = s.products;
+    const matchSearch = p.name.toLowerCase().includes(search.toLowerCase()) || p.reference.toLowerCase().includes(search.toLowerCase());
+    const matchCat = categoryFilter === 'all' || p.category === categoryFilter;
+    return matchSearch && matchCat;
+  });
+
+  const lowStockItems = stockItems.filter(s => s.quantite < s.seuil_min);
+  const totalCartons = stockItems.filter(s => s.products.category === 'Décodeur').reduce((sum, s) => sum + s.quantite, 0);
+  const totalVouchers = stockItems.filter(s => s.products.category === 'Voucher').reduce((sum, s) => sum + s.quantite, 0);
+
+  const getStockStatus = (item: StockWithProduct) => {
+    if (item.quantite <= 0) return { label: 'Rupture', variant: 'destructive' as const, icon: AlertTriangle };
+    if (item.quantite < item.seuil_min) return { label: 'Stock bas', variant: 'secondary' as const, icon: TrendingDown };
+    return { label: 'OK', variant: 'default' as const, icon: Package };
+  };
+
+  const formatQte = (item: StockWithProduct) => {
+    if (item.products.category === 'Décodeur') return `${item.quantite} cartons (${item.quantite * 20} unités)`;
+    return `${item.quantite} ${item.products.unite}s`;
+  };
+
+  const handleAddMovement = async () => {
+    const stockItem = stockItems.find(s => s.id === mvtProduct);
+    if (!stockItem || !mvtQuantite) return;
+    const qty = parseInt(mvtQuantite);
+    if (isNaN(qty) || qty <= 0) return;
+
+    const userName = user ? `${user.firstName} ${user.lastName}` : 'Utilisateur';
+
+    // Insert movement
+    const { error: mvtError } = await supabase.from('stock_movements').insert({
+      product_id: stockItem.product_id,
+      type: mvtType,
+      quantite: qty,
+      unite: stockItem.products.category === 'Décodeur' ? 'carton' : stockItem.products.unite,
+      raison: mvtRaison || (mvtType === 'entree' ? 'Réception stock' : 'Sortie stock'),
+      user_name: userName,
+      pays_id: stockItem.pays_id,
+    });
+
+    if (mvtError) {
+      toast({ title: 'Erreur', description: mvtError.message, variant: 'destructive' });
+      return;
+    }
+
+    // Update stock quantity
+    const newQte = mvtType === 'entree' ? stockItem.quantite + qty : Math.max(0, stockItem.quantite - qty);
+    const { error: stockError } = await supabase.from('stock').update({ quantite: newQte }).eq('id', stockItem.id);
+
+    if (stockError) {
+      toast({ title: 'Erreur', description: stockError.message, variant: 'destructive' });
+      return;
+    }
+
+    toast({ title: 'Mouvement enregistré', description: `${mvtType === 'entree' ? 'Entrée' : 'Sortie'} de ${qty} ${stockItem.products.unite}(s)` });
+    setMovementOpen(false);
+    setMvtProduct('');
+    setMvtQuantite('');
+    setMvtRaison('');
+    fetchData();
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">Gestion des Stocks</h1>
+          <p className="text-muted-foreground">Suivi des entrées/sorties par produit et par pays</p>
+        </div>
+        <Dialog open={movementOpen} onOpenChange={setMovementOpen}>
+          <DialogTrigger asChild>
+            <Button className="gradient-primary"><Plus className="mr-2 h-4 w-4" /> Nouveau mouvement</Button>
+          </DialogTrigger>
+          <DialogContent className="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Enregistrer un mouvement</DialogTitle>
+              <DialogDescription>Entrée ou sortie de stock</DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-4 py-4">
+              <div className="space-y-2">
+                <Label>Type de mouvement</Label>
+                <Select value={mvtType} onValueChange={(v: 'entree' | 'sortie') => setMvtType(v)}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="entree">📥 Entrée (réception)</SelectItem>
+                    <SelectItem value="sortie">📤 Sortie (expédition / vente)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Produit</Label>
+                <Select value={mvtProduct} onValueChange={setMvtProduct}>
+                  <SelectTrigger><SelectValue placeholder="Sélectionner un produit" /></SelectTrigger>
+                  <SelectContent>
+                    {stockItems.map(s => (
+                      <SelectItem key={s.id} value={s.id}>
+                        {s.products.name}{s.products.sous_type ? ` ${s.products.sous_type}` : ''} — {getPaysName(s.pays_id)} ({s.quantite} {s.products.category === 'Décodeur' ? 'cartons' : s.products.unite + 's'})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>
+                  Quantité {mvtProduct && stockItems.find(s => s.id === mvtProduct)?.products.category === 'Décodeur'
+                    ? '(en cartons de 20)' : '(en unités)'}
+                </Label>
+                <Input type="number" min="1" value={mvtQuantite} onChange={e => setMvtQuantite(e.target.value)} placeholder="Ex: 5" />
+                {mvtProduct && stockItems.find(s => s.id === mvtProduct)?.products.category === 'Décodeur' && mvtQuantite && (
+                  <p className="text-xs text-muted-foreground">= {parseInt(mvtQuantite || '0') * 20} unités</p>
+                )}
+              </div>
+              <div className="space-y-2">
+                <Label>Motif / Référence</Label>
+                <Textarea value={mvtRaison} onChange={e => setMvtRaison(e.target.value)} placeholder="Ex: Réception BL #2026-0300" />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setMovementOpen(false)}>Annuler</Button>
+              <Button className="gradient-primary" onClick={handleAddMovement} disabled={!mvtProduct || !mvtQuantite}>
+                {mvtType === 'entree' ? '📥 Enregistrer l\'entrée' : '📤 Enregistrer la sortie'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      {/* Stats */}
+      <div className="grid gap-4 md:grid-cols-4">
+        <Card><CardContent className="p-4 flex items-center gap-4">
+          <div className="p-3 rounded-xl bg-blue-500/10"><Package className="h-5 w-5 text-blue-500" /></div>
+          <div><p className="text-2xl font-bold">{stockItems.length}</p><p className="text-sm text-muted-foreground">Références</p></div>
+        </CardContent></Card>
+        <Card><CardContent className="p-4 flex items-center gap-4">
+          <div className="p-3 rounded-xl bg-emerald-500/10"><BoxIcon className="h-5 w-5 text-emerald-500" /></div>
+          <div><p className="text-2xl font-bold">{totalCartons}</p><p className="text-sm text-muted-foreground">Cartons décodeurs</p></div>
+        </CardContent></Card>
+        <Card><CardContent className="p-4 flex items-center gap-4">
+          <div className="p-3 rounded-xl bg-purple-500/10"><Package className="h-5 w-5 text-purple-500" /></div>
+          <div><p className="text-2xl font-bold">{totalVouchers.toLocaleString()}</p><p className="text-sm text-muted-foreground">Vouchers en stock</p></div>
+        </CardContent></Card>
+        <Card><CardContent className="p-4 flex items-center gap-4">
+          <div className="p-3 rounded-xl bg-amber-500/10"><AlertTriangle className="h-5 w-5 text-amber-500" /></div>
+          <div><p className="text-2xl font-bold">{lowStockItems.length}</p><p className="text-sm text-muted-foreground">Alertes stock bas</p></div>
+        </CardContent></Card>
+      </div>
+
+      <Tabs defaultValue="inventory" className="space-y-4">
+        <TabsList>
+          <TabsTrigger value="inventory">Stock actuel</TabsTrigger>
+          <TabsTrigger value="movements">Mouvements</TabsTrigger>
+          <TabsTrigger value="alerts">
+            Alertes
+            {lowStockItems.length > 0 && (
+              <Badge variant="destructive" className="ml-2 h-5 w-5 p-0 flex items-center justify-center text-[10px]">{lowStockItems.length}</Badge>
+            )}
+          </TabsTrigger>
+        </TabsList>
+
+        {/* Stock actuel */}
+        <TabsContent value="inventory">
+          <Card>
+            <div className="p-6">
+              <div className="flex flex-col md:flex-row md:items-center gap-4 mb-4">
+                <div className="relative flex-1">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Input placeholder="Rechercher..." className="pl-9" value={search} onChange={e => setSearch(e.target.value)} />
+                </div>
+                <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+                  <SelectTrigger className="w-[180px]"><SelectValue placeholder="Catégorie" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Toutes catégories</SelectItem>
+                    <SelectItem value="Décodeur">Décodeur</SelectItem>
+                    <SelectItem value="Kit Parabole">Kit Parabole</SelectItem>
+                    <SelectItem value="Voucher">Voucher</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {loading ? (
+                <div className="text-center py-8 text-muted-foreground">Chargement...</div>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      {v('reference') && <TableHead>Référence</TableHead>}
+                      {v('product_name') && <TableHead>Produit</TableHead>}
+                      {v('category') && <TableHead>Catégorie</TableHead>}
+                      {v('pays_id') && selectedPaysId === 'all' && <TableHead>Pays</TableHead>}
+                      {v('quantite') && <TableHead className="text-right">Stock</TableHead>}
+                      {v('seuil_min') && <TableHead className="text-right">Seuil min.</TableHead>}
+                      <TableHead>Statut</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredStock.map(item => {
+                      const status = getStockStatus(item);
+                      const StatusIcon = status.icon;
+                      return (
+                        <TableRow key={item.id}>
+                          {v('reference') && <TableCell className="font-mono text-sm">{item.products.reference}</TableCell>}
+                          {v('product_name') && <TableCell className="font-medium">
+                            {item.products.name}{item.products.sous_type ? ` ${item.products.sous_type}` : ''}
+                          </TableCell>}
+                          {v('category') && <TableCell><Badge variant="outline">{item.products.category}</Badge></TableCell>}
+                          {v('pays_id') && selectedPaysId === 'all' && <TableCell>{getPaysName(item.pays_id)}</TableCell>}
+                          {v('quantite') && <TableCell className="text-right font-semibold">{formatQte(item)}</TableCell>}
+                          {v('seuil_min') && <TableCell className="text-right text-muted-foreground">{item.seuil_min}</TableCell>}
+                          <TableCell>
+                            <Badge variant={status.variant} className="gap-1">
+                              <StatusIcon className="h-3 w-3" />{status.label}
+                            </Badge>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              )}
+            </div>
+          </Card>
+        </TabsContent>
+
+        {/* Mouvements */}
+        <TabsContent value="movements">
+          <Card>
+            <div className="p-6">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Date</TableHead>
+                    <TableHead>Produit</TableHead>
+                    <TableHead>Type</TableHead>
+                    <TableHead className="text-right">Quantité</TableHead>
+                    <TableHead>Motif</TableHead>
+                    <TableHead>Utilisateur</TableHead>
+                    {selectedPaysId === 'all' && <TableHead>Pays</TableHead>}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {movements.map(m => (
+                    <TableRow key={m.id}>
+                      <TableCell className="text-sm text-muted-foreground">
+                        {new Date(m.created_at).toLocaleString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                      </TableCell>
+                      <TableCell className="font-medium">
+                        {m.products.name}{m.products.sous_type ? ` ${m.products.sous_type}` : ''}
+                      </TableCell>
+                      <TableCell>
+                        <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium ${
+                          m.type === 'entree' ? 'bg-emerald-100 text-emerald-700' :
+                          m.type === 'sortie' ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-700'
+                        }`}>
+                          {m.type === 'entree' ? <ArrowDownRight className="h-3 w-3" /> : m.type === 'sortie' ? <ArrowUpRight className="h-3 w-3" /> : <RefreshCw className="h-3 w-3" />}
+                          {m.type === 'entree' ? 'Entrée' : m.type === 'sortie' ? 'Sortie' : 'Ajustement'}
+                        </span>
+                      </TableCell>
+                      <TableCell className="text-right font-semibold">{m.quantite} {m.unite}</TableCell>
+                      <TableCell className="text-sm text-muted-foreground max-w-[200px] truncate">{m.raison}</TableCell>
+                      <TableCell className="text-sm">{m.user_name}</TableCell>
+                      {selectedPaysId === 'all' && <TableCell><Badge variant="outline">{PAYS_LIST.find(p => p.id === m.pays_id)?.code}</Badge></TableCell>}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              {movements.length === 0 && <div className="text-center py-8 text-muted-foreground">Aucun mouvement enregistré.</div>}
+            </div>
+          </Card>
+        </TabsContent>
+
+        {/* Alertes */}
+        <TabsContent value="alerts">
+          <Card>
+            <div className="p-6 space-y-3">
+              {lowStockItems.length === 0 ? (
+                <div className="text-center py-8 text-muted-foreground">
+                  <Package className="h-12 w-12 mx-auto mb-3 opacity-50" />
+                  <p>Aucune alerte de stock.</p>
+                </div>
+              ) : (
+                lowStockItems.map(item => (
+                  <div key={item.id} className="flex items-center justify-between p-4 rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-900/10 dark:border-amber-800">
+                    <div className="flex items-center gap-3">
+                      <AlertTriangle className="h-5 w-5 text-amber-500" />
+                      <div>
+                        <p className="font-medium">{item.products.name}{item.products.sous_type ? ` ${item.products.sous_type}` : ''}</p>
+                        <p className="text-sm text-muted-foreground">{item.products.reference} • {getPaysName(item.pays_id)}</p>
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <p className="font-bold text-amber-600">{item.quantite} {item.products.category === 'Décodeur' ? 'cartons' : item.products.unite + 's'}</p>
+                      <p className="text-xs text-muted-foreground">Seuil: {item.seuil_min}</p>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </Card>
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+};
+
+export default Inventory;
