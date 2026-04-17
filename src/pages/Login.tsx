@@ -25,6 +25,7 @@ const Login = () => {
     setIsLoading(true);
     try {
       const result = await login(email, password);
+      console.log("LOGIN RESULT:", result);
       if (result.success) {
         toast({ title: 'Connexion réussie', description: 'Bienvenue sur votre tableau de bord' });
         navigate('/dashboard');
