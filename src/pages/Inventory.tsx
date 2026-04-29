@@ -201,22 +201,22 @@ const Inventory = () => {
 
       {/* Stats */}
       <div className="grid gap-4 md:grid-cols-4">
-        <Card><CardContent className="p-4 flex items-center gap-4">
+        {v('kpi_references') && <Card><CardContent className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-blue-500/10"><Package className="h-5 w-5 text-blue-500" /></div>
           <div><p className="text-2xl font-bold">{stockItems.length}</p><p className="text-sm text-muted-foreground">Références</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
+        </CardContent></Card>}
+        {v('kpi_cartons') && <Card><CardContent className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-emerald-500/10"><BoxIcon className="h-5 w-5 text-emerald-500" /></div>
           <div><p className="text-2xl font-bold">{totalCartons}</p><p className="text-sm text-muted-foreground">Cartons décodeurs</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
+        </CardContent></Card>}
+        {v('kpi_vouchers') && <Card><CardContent className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-purple-500/10"><Package className="h-5 w-5 text-purple-500" /></div>
           <div><p className="text-2xl font-bold">{totalVouchers.toLocaleString()}</p><p className="text-sm text-muted-foreground">Vouchers en stock</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
+        </CardContent></Card>}
+        {v('kpi_alertes') && <Card><CardContent className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-amber-500/10"><AlertTriangle className="h-5 w-5 text-amber-500" /></div>
           <div><p className="text-2xl font-bold">{lowStockItems.length}</p><p className="text-sm text-muted-foreground">Alertes stock bas</p></div>
-        </CardContent></Card>
+        </CardContent></Card>}
       </div>
 
       <Tabs defaultValue="inventory" className="space-y-4">

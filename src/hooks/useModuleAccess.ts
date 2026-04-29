@@ -1,6 +1,7 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { useRealtimeSettings } from '@/hooks/useRealtimeSync';
 
 export interface ModuleAccessEntry {
   role: string;
@@ -21,15 +22,18 @@ export function useModuleAccess() {
   const [moduleAccess, setModuleAccess] = useState<ModuleAccessEntry[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    fetchAccess();
-  }, [user]);
-
-  const fetchAccess = async () => {
+  const fetchAccess = useCallback(async () => {
     const { data } = await supabase.from('module_access').select('role, module_key, is_enabled');
     if (data) setModuleAccess(data);
     setLoading(false);
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchAccess();
+  }, [user, fetchAccess]);
+
+  // Realtime sync
+  useRealtimeSettings(fetchAccess, () => {});
 
   const hasModuleAccess = (moduleKey: string): boolean => {
     if (!user) return false;
@@ -46,19 +50,22 @@ export function useViewSettings(moduleKey: string) {
   const [settings, setSettings] = useState<ViewSettingEntry[]>([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
+  const fetchSettings = useCallback(async () => {
     if (!user || !moduleKey) return;
-    fetchSettings();
-  }, [user, moduleKey]);
-
-  const fetchSettings = async () => {
     const { data } = await supabase
       .from('view_settings')
       .select('role, module_key, column_key, is_visible, user_id')
       .eq('module_key', moduleKey);
     if (data) setSettings(data as ViewSettingEntry[]);
     setLoading(false);
-  };
+  }, [user, moduleKey]);
+
+  useEffect(() => {
+    fetchSettings();
+  }, [fetchSettings]);
+
+  // Realtime sync
+  useRealtimeSettings(() => {}, fetchSettings);
 
   const isColumnVisible = (columnKey: string): boolean => {
     if (!user) return true;

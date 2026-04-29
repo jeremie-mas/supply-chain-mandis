@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
+import { useViewSettings } from '@/hooks/useModuleAccess';
 import { PAYS_LIST } from '@/types/auth';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -83,6 +84,7 @@ const mockDeliveries: Delivery[] = [
 
 const Deliveries = () => {
   const { selectedPaysId } = useAuth();
+  const { isColumnVisible: v } = useViewSettings('deliveries');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [selectedDelivery, setSelectedDelivery] = useState<Delivery | null>(null);
@@ -161,26 +163,26 @@ const Deliveries = () => {
 
       {/* Stats */}
       <div className="grid gap-4 md:grid-cols-5">
-        <Card><CardContent className="p-4 flex items-center gap-4">
+        {v('kpi_total') && <Card><CardContent className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-blue-500/10"><Truck className="h-5 w-5 text-blue-500" /></div>
           <div><p className="text-2xl font-bold">{stats.total}</p><p className="text-sm text-muted-foreground">Total</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
+        </CardContent></Card>}
+        {v('kpi_preparation') && <Card><CardContent className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-amber-500/10"><Package className="h-5 w-5 text-amber-500" /></div>
           <div><p className="text-2xl font-bold">{stats.enPreparation}</p><p className="text-sm text-muted-foreground">Préparation</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
+        </CardContent></Card>}
+        {v('kpi_transit') && <Card><CardContent className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-blue-500/10"><Clock className="h-5 w-5 text-blue-500" /></div>
           <div><p className="text-2xl font-bold">{stats.enTransit}</p><p className="text-sm text-muted-foreground">En transit</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
+        </CardContent></Card>}
+        {v('kpi_livrees') && <Card><CardContent className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-emerald-500/10"><CheckCircle2 className="h-5 w-5 text-emerald-500" /></div>
           <div><p className="text-2xl font-bold">{stats.livrees}</p><p className="text-sm text-muted-foreground">Livrées</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
+        </CardContent></Card>}
+        {v('kpi_echouees') && <Card><CardContent className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-destructive/10"><AlertTriangle className="h-5 w-5 text-destructive" /></div>
           <div><p className="text-2xl font-bold">{stats.echouees}</p><p className="text-sm text-muted-foreground">Échouées</p></div>
-        </CardContent></Card>
+        </CardContent></Card>}
       </div>
 
       {/* Taux de livraison */}
@@ -221,16 +223,16 @@ const Deliveries = () => {
             </CardHeader>
             <CardContent>
               <Table>
-                <TableHeader>
+                 <TableHeader>
                   <TableRow>
-                    <TableHead>Référence</TableHead>
-                    <TableHead>Client</TableHead>
-                    <TableHead>Transporteur</TableHead>
-                    <TableHead>Destination</TableHead>
-                    <TableHead>Pays</TableHead>
-                    <TableHead>Colis</TableHead>
-                    <TableHead>Date prévue</TableHead>
-                    <TableHead>Statut</TableHead>
+                    {v('reference') && <TableHead>Référence</TableHead>}
+                    {v('client') && <TableHead>Client</TableHead>}
+                    {v('transporteur') && <TableHead>Transporteur</TableHead>}
+                    {v('destination') && <TableHead>Destination</TableHead>}
+                    {v('pays') && <TableHead>Pays</TableHead>}
+                    {v('colis') && <TableHead>Colis</TableHead>}
+                    {v('date_prevue') && <TableHead>Date prévue</TableHead>}
+                    {v('statut') && <TableHead>Statut</TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -239,24 +241,24 @@ const Deliveries = () => {
                     const StatusIcon = cfg.icon;
                     return (
                       <TableRow key={d.id} className="cursor-pointer hover:bg-muted/50" onClick={() => setSelectedDelivery(d)}>
-                        <TableCell className="font-mono text-sm">{d.reference}</TableCell>
-                        <TableCell>
+                        {v('reference') && <TableCell className="font-mono text-sm">{d.reference}</TableCell>}
+                        {v('client') && <TableCell>
                           <div>
                             <p className="font-medium">{d.clientName}</p>
                             <p className="text-xs text-muted-foreground">{d.orderId}</p>
                           </div>
-                        </TableCell>
-                        <TableCell className="text-sm">{d.transporterName}</TableCell>
-                        <TableCell className="text-sm max-w-[200px] truncate">{d.adresseLivraison}</TableCell>
-                        <TableCell className="text-sm">{getPaysName(d.paysId)}</TableCell>
-                        <TableCell className="text-sm">{d.nombreColis} ({d.poids})</TableCell>
-                        <TableCell className="text-sm">{d.datePrevue}</TableCell>
-                        <TableCell>
+                        </TableCell>}
+                        {v('transporteur') && <TableCell className="text-sm">{d.transporterName}</TableCell>}
+                        {v('destination') && <TableCell className="text-sm max-w-[200px] truncate">{d.adresseLivraison}</TableCell>}
+                        {v('pays') && <TableCell className="text-sm">{getPaysName(d.paysId)}</TableCell>}
+                        {v('colis') && <TableCell className="text-sm">{d.nombreColis} ({d.poids})</TableCell>}
+                        {v('date_prevue') && <TableCell className="text-sm">{d.datePrevue}</TableCell>}
+                        {v('statut') && <TableCell>
                           <Badge variant="outline" className={`gap-1 ${cfg.color}`}>
                             <StatusIcon className="h-3 w-3" />
                             {cfg.label}
                           </Badge>
-                        </TableCell>
+                        </TableCell>}
                       </TableRow>
                     );
                   })}

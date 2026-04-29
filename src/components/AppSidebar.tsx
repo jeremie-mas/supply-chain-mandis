@@ -29,7 +29,7 @@ import {
   LogOut,
   ChevronDown,
 } from 'lucide-react';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -94,7 +94,7 @@ export function AppSidebar() {
           </div>
           {!collapsed && (
             <div>
-              <span className="text-lg font-bold text-sidebar-foreground">MANDIS_SCM</span>
+              <span className="text-lg font-bold text-sidebar-foreground">SCM Pro</span>
               <p className="text-xs text-sidebar-foreground/60">Supply Chain</p>
             </div>
           )}
@@ -170,6 +170,7 @@ export function AppSidebar() {
               className="w-full justify-start gap-3 h-auto py-2 px-2 hover:bg-sidebar-accent"
             >
               <Avatar className="h-9 w-9">
+                <AvatarImage src={user?.avatarUrl} alt={`${user?.firstName} ${user?.lastName}`} />
                 <AvatarFallback className="bg-sidebar-primary text-sidebar-primary-foreground text-sm">
                   {user?.firstName?.[0]}{user?.lastName?.[0]}
                 </AvatarFallback>
@@ -193,7 +194,7 @@ export function AppSidebar() {
               <p className="text-xs text-muted-foreground">{user?.email}</p>
             </div>
             <DropdownMenuSeparator />
-            <DropdownMenuItem>
+            <DropdownMenuItem onClick={() => window.location.href = '/dashboard/profile'}>
               <Settings className="mr-2 h-4 w-4" />
               Mon profil
             </DropdownMenuItem>

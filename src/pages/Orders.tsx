@@ -190,22 +190,22 @@ const Orders = () => {
 
       {/* Stats */}
       <div className="grid gap-4 md:grid-cols-4">
-        <Card><CardContent className="p-4 flex items-center gap-4">
+        {v('kpi_total') && <Card><CardContent className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-blue-500/10"><ShoppingCart className="h-5 w-5 text-blue-500" /></div>
           <div><p className="text-2xl font-bold">{stats.total}</p><p className="text-sm text-muted-foreground">Total commandes</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
+        </CardContent></Card>}
+        {v('kpi_en_cours') && <Card><CardContent className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-amber-500/10"><Clock className="h-5 w-5 text-amber-500" /></div>
           <div><p className="text-2xl font-bold">{stats.enCours}</p><p className="text-sm text-muted-foreground">En cours</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
+        </CardContent></Card>}
+        {v('kpi_livrees') && <Card><CardContent className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-emerald-500/10"><CheckCircle className="h-5 w-5 text-emerald-500" /></div>
           <div><p className="text-2xl font-bold">{stats.livrees}</p><p className="text-sm text-muted-foreground">Livrées</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
+        </CardContent></Card>}
+        {v('kpi_ca') && <Card><CardContent className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-purple-500/10"><ShoppingCart className="h-5 w-5 text-purple-500" /></div>
           <div><p className="text-2xl font-bold">{formatCFA(stats.ca)}</p><p className="text-sm text-muted-foreground">Chiffre d'affaires</p></div>
-        </CardContent></Card>
+        </CardContent></Card>}
       </div>
 
       {/* Orders Table */}

@@ -22,6 +22,8 @@ import Products from "./pages/Products";
 import Deliveries from "./pages/Deliveries";
 import Settings from "./pages/Settings";
 import Documents from "./pages/Documents";
+import Profile from "./pages/Profile";
+import NotificationsPage from "./pages/Notifications";
 
 const queryClient = new QueryClient();
 
@@ -57,6 +59,8 @@ const AppRoutes = () => {
       <Route path="/dashboard/products" element={<DashboardRoute><Products /></DashboardRoute>} />
       <Route path="/dashboard/deliveries" element={<DashboardRoute><Deliveries /></DashboardRoute>} />
       <Route path="/dashboard/documents" element={<DashboardRoute><Documents /></DashboardRoute>} />
+      <Route path="/dashboard/profile" element={<DashboardRoute><Profile /></DashboardRoute>} />
+      <Route path="/dashboard/notifications" element={<DashboardRoute><NotificationsPage /></DashboardRoute>} />
       <Route path="/dashboard/settings" element={<DashboardRoute><Settings /></DashboardRoute>} />
       <Route path="/unauthorized" element={<Unauthorized />} />
       <Route path="*" element={<NotFound />} />

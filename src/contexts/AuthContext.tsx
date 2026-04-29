@@ -12,6 +12,7 @@ interface UserProfile {
   isActive: boolean;
   createdAt: Date;
   paysId?: string;
+  avatarUrl?: string;
 }
 
 interface AuthContextType {
@@ -24,14 +25,15 @@ interface AuthContextType {
   selectedPaysId: string;
   setSelectedPaysId: (id: string) => void;
   canAccessAllCountries: boolean;
+  refreshProfile: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 async function fetchUserProfile(userId: string): Promise<UserProfile | null> {
-  // Use security definer functions to avoid RLS issues
   const { data: profileData } = await supabase.rpc('get_user_profile', { _user_id: userId });
   const { data: roleData } = await supabase.rpc('get_user_role', { _user_id: userId });
+  const { data: avatarData } = await supabase.from('profiles').select('avatar_url').eq('user_id', userId).single();
 
   if (!profileData || profileData.length === 0) return null;
   const p = profileData[0];
@@ -45,6 +47,7 @@ async function fetchUserProfile(userId: string): Promise<UserProfile | null> {
     isActive: p.is_active ?? true,
     createdAt: new Date(),
     paysId: p.pays_id || undefined,
+    avatarUrl: avatarData?.avatar_url || undefined,
   };
 }
 
@@ -125,6 +128,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setSelectedPaysId('all');
   };
 
+  const refreshProfile = async () => {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (session?.user) {
+      const profile = await fetchUserProfile(session.user.id);
+      if (profile) setUser(profile);
+    }
+  };
+
   return (
     <AuthContext.Provider value={{
       user,
@@ -136,6 +147,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       selectedPaysId,
       setSelectedPaysId,
       canAccessAllCountries,
+      refreshProfile,
     }}>
       {children}
     </AuthContext.Provider>

@@ -31,7 +31,7 @@ export function exportPDF(
   // Header
   doc.setFontSize(18);
   doc.setTextColor(30, 58, 138);
-  doc.text('MANDIS_SCM', 14, 18);
+  doc.text('SCM Pro', 14, 18);
   doc.setFontSize(14);
   doc.setTextColor(0, 0, 0);
   doc.text(title, 14, 28);

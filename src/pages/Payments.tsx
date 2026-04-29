@@ -22,6 +22,9 @@ import { Textarea } from '@/components/ui/textarea';
 import {
   Wallet, Search, CheckCircle, Clock, XCircle, AlertTriangle, Eye, FileText, Download, CreditCard, Receipt, Banknote,
 } from 'lucide-react';
+import { useViewSettings } from '@/hooks/useModuleAccess';
+import { exportPDF } from '@/lib/export-utils';
+import { useToast } from '@/hooks/use-toast';
 
 const formatCFA = (amount: number) => `${amount.toLocaleString()} F CFA`;
 
@@ -84,10 +87,45 @@ const mockBordereaux: Bordereau[] = [
 ];
 
 const Payments = () => {
+  const { isColumnVisible: v } = useViewSettings('payments');
+  const { toast } = useToast();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [selectedPayment, setSelectedPayment] = useState<Payment | null>(null);
   const [validateDialog, setValidateDialog] = useState<Payment | null>(null);
+
+  const handleDownloadBordereau = (brd: Bordereau) => {
+    const brdPayments = mockPayments.filter(p => brd.payments.includes(p.id));
+    const columns = [
+      { header: 'N° Paiement', key: 'id' },
+      { header: 'Commande', key: 'orderId' },
+      { header: 'Client', key: 'client' },
+      { header: 'Méthode', key: 'methodLabel' },
+      { header: 'Montant', key: 'amountLabel' },
+      { header: 'Date', key: 'date' },
+      { header: 'Référence', key: 'reference' },
+    ];
+    const data = brdPayments.map(p => ({
+      ...p,
+      methodLabel: methodConfig[p.method].label,
+      amountLabel: `${p.amount.toLocaleString()} F CFA`,
+    }));
+    exportPDF(
+      `Bordereau ${brd.id}`,
+      `Date: ${brd.date} — Créé par: ${brd.createdBy}`,
+      data,
+      columns,
+      `bordereau-${brd.id}`,
+      { totals: { 'Total bordereau': `${brd.total.toLocaleString()} F CFA` } }
+    );
+    toast({ title: 'Bordereau téléchargé', description: `${brd.id} exporté en PDF` });
+  };
+
+  const handleDownloadPaymentBordereau = (payment: Payment) => {
+    if (!payment.bordereau) return;
+    const brd = mockBordereaux.find(b => b.id === payment.bordereau);
+    if (brd) handleDownloadBordereau(brd);
+  };
 
   const filteredPayments = mockPayments.filter(p => {
     const matchSearch = p.id.toLowerCase().includes(search.toLowerCase()) || p.client.toLowerCase().includes(search.toLowerCase()) || p.orderId.toLowerCase().includes(search.toLowerCase());
@@ -111,22 +149,22 @@ const Payments = () => {
 
       {/* Stats */}
       <div className="grid gap-4 md:grid-cols-4">
-        <Card><CardContent className="p-4 flex items-center gap-4">
+        {v('kpi_total_paiements') && <Card><CardContent className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-blue-500/10"><Wallet className="h-5 w-5 text-blue-500" /></div>
           <div><p className="text-2xl font-bold">{formatCFA(stats.total)}</p><p className="text-sm text-muted-foreground">Total paiements</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
+        </CardContent></Card>}
+        {v('kpi_valides') && <Card><CardContent className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-emerald-500/10"><CheckCircle className="h-5 w-5 text-emerald-500" /></div>
           <div><p className="text-2xl font-bold">{formatCFA(stats.valides)}</p><p className="text-sm text-muted-foreground">Validés</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
+        </CardContent></Card>}
+        {v('kpi_en_attente') && <Card><CardContent className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-amber-500/10"><Clock className="h-5 w-5 text-amber-500" /></div>
           <div><p className="text-2xl font-bold">{formatCFA(stats.enAttente)}</p><p className="text-sm text-muted-foreground">En attente</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
+        </CardContent></Card>}
+        {v('kpi_rejetes') && <Card><CardContent className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-red-500/10"><XCircle className="h-5 w-5 text-red-500" /></div>
           <div><p className="text-2xl font-bold">{stats.rejetes}</p><p className="text-sm text-muted-foreground">Rejetés</p></div>
-        </CardContent></Card>
+        </CardContent></Card>}
       </div>
 
       {/* Tabs */}
@@ -159,13 +197,13 @@ const Payments = () => {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>N° Paiement</TableHead>
-                    <TableHead>Commande</TableHead>
-                    <TableHead>Client</TableHead>
-                    <TableHead>Méthode</TableHead>
-                    <TableHead>Statut</TableHead>
-                    <TableHead className="text-right">Montant</TableHead>
-                    <TableHead>Date</TableHead>
+                    {v('numero') && <TableHead>N° Paiement</TableHead>}
+                    {v('commande') && <TableHead>Commande</TableHead>}
+                    {v('client') && <TableHead>Client</TableHead>}
+                    {v('methode') && <TableHead>Méthode</TableHead>}
+                    {v('statut') && <TableHead>Statut</TableHead>}
+                    {v('montant') && <TableHead className="text-right">Montant</TableHead>}
+                    {v('date') && <TableHead>Date</TableHead>}
                     <TableHead></TableHead>
                   </TableRow>
                 </TableHeader>
@@ -175,21 +213,21 @@ const Payments = () => {
                     const mc = methodConfig[payment.method];
                     return (
                       <TableRow key={payment.id} className="cursor-pointer" onClick={() => setSelectedPayment(payment)}>
-                        <TableCell className="font-mono font-medium">{payment.id}</TableCell>
-                        <TableCell className="font-mono text-muted-foreground">{payment.orderId}</TableCell>
-                        <TableCell className="font-medium">{payment.client}</TableCell>
-                        <TableCell>
+                        {v('numero') && <TableCell className="font-mono font-medium">{payment.id}</TableCell>}
+                        {v('commande') && <TableCell className="font-mono text-muted-foreground">{payment.orderId}</TableCell>}
+                        {v('client') && <TableCell className="font-medium">{payment.client}</TableCell>}
+                        {v('methode') && <TableCell>
                           <span className="inline-flex items-center gap-1.5 text-sm">
                             <mc.icon className="h-3.5 w-3.5 text-muted-foreground" />{mc.label}
                           </span>
-                        </TableCell>
-                        <TableCell>
+                        </TableCell>}
+                        {v('statut') && <TableCell>
                           <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium ${sc.className}`}>
                             <sc.icon className="h-3 w-3" />{sc.label}
                           </span>
-                        </TableCell>
-                        <TableCell className="text-right font-semibold">{formatCFA(payment.amount)}</TableCell>
-                        <TableCell className="text-muted-foreground text-sm">{payment.date}</TableCell>
+                        </TableCell>}
+                        {v('montant') && <TableCell className="text-right font-semibold">{formatCFA(payment.amount)}</TableCell>}
+                        {v('date') && <TableCell className="text-muted-foreground text-sm">{payment.date}</TableCell>}
                         <TableCell>
                           <div className="flex items-center gap-1">
                             {payment.status === 'en_attente' && (
@@ -258,7 +296,7 @@ const Payments = () => {
                       </TableCell>
                       <TableCell className="text-sm text-muted-foreground">{brd.createdBy}</TableCell>
                       <TableCell>
-                        <Button variant="ghost" size="icon"><Download className="h-4 w-4" /></Button>
+                        <Button variant="ghost" size="icon" onClick={() => handleDownloadBordereau(brd)}><Download className="h-4 w-4" /></Button>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -361,7 +399,7 @@ const Payments = () => {
                       <Separator />
                       <div className="flex items-center justify-between">
                         <div><p className="text-sm text-muted-foreground">Bordereau</p><p className="font-mono font-medium">{selectedPayment.bordereau}</p></div>
-                        <Button variant="outline" size="sm"><Download className="mr-2 h-3.5 w-3.5" />Télécharger</Button>
+                        <Button variant="outline" size="sm" onClick={() => handleDownloadPaymentBordereau(selectedPayment)}><Download className="mr-2 h-3.5 w-3.5" />Télécharger</Button>
                       </div>
                     </>
                   )}

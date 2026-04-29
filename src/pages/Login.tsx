@@ -25,7 +25,6 @@ const Login = () => {
     setIsLoading(true);
     try {
       const result = await login(email, password);
-      console.log("LOGIN RESULT:", result);
       if (result.success) {
         toast({ title: 'Connexion réussie', description: 'Bienvenue sur votre tableau de bord' });
         navigate('/dashboard');
@@ -58,14 +57,14 @@ const Login = () => {
   return (
     <div className="min-h-screen flex">
       {/* Left side - Branding */}
-      <div className="hidden lg:flex lg:w-1/2 gradient-primary relative overflow-hidden">
+      <div className="hidden lg:flex lg:w-1/2 gradient-primary relative overflow-hidden animate-fade-in">
         <div className="absolute inset-0 bg-black/20" />
         <div className="relative z-10 flex flex-col justify-center px-12 text-white">
           <div className="flex items-center gap-3 mb-8">
             <div className="p-3 rounded-xl bg-white/10 backdrop-blur-sm">
               <Package className="h-10 w-10" />
             </div>
-            <span className="text-3xl font-bold">MANDIS_SCM</span>
+            <span className="text-3xl font-bold">SCM Pro</span>
           </div>
           <h1 className="text-4xl font-bold mb-4 leading-tight">
             Gérez votre chaîne d'approvisionnement avec efficacité
@@ -95,10 +94,10 @@ const Login = () => {
             <div className="p-2 rounded-lg gradient-primary">
               <Package className="h-6 w-6 text-white" />
             </div>
-            <span className="text-2xl font-bold text-foreground">MANDIS_SCM</span>
+            <span className="text-2xl font-bold text-foreground">SCM Pro</span>
           </div>
 
-          <Card className="border-0 shadow-xl">
+          <Card className="border-0 shadow-xl animate-scale-in">
             <CardHeader className="space-y-1">
               <CardTitle className="text-xl font-bold">
                 {forgotMode ? 'Mot de passe oublié' : 'Connexion'}

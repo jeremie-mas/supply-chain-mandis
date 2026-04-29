@@ -66,7 +66,7 @@ const ResetPassword = () => {
           <div className="p-2 rounded-lg gradient-primary">
             <Package className="h-6 w-6 text-white" />
           </div>
-          <span className="text-2xl font-bold text-foreground">MANDIS_SCM</span>
+          <span className="text-2xl font-bold text-foreground">SCM Pro</span>
         </div>
 
         <Card className="border-0 shadow-xl">

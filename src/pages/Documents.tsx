@@ -102,7 +102,7 @@ const Documents = () => {
       file_size: uploadFile.size,
       mime_type: uploadFile.type || null,
       category: uploadCategory,
-      pays_id: uploadPaysId || (selectedPaysId !== 'all' ? selectedPaysId : null),
+      pays_id: (uploadPaysId && uploadPaysId !== 'none') ? uploadPaysId : (selectedPaysId !== 'all' ? selectedPaysId : null),
       uploaded_by: user?.id,
       uploaded_by_name: user ? `${user.firstName} ${user.lastName}` : null,
     } as any);
@@ -176,10 +176,10 @@ const Documents = () => {
                 </div>
                 <div className="space-y-2">
                   <Label>Pays (optionnel)</Label>
-                  <Select value={uploadPaysId} onValueChange={setUploadPaysId}>
+                   <Select value={uploadPaysId} onValueChange={setUploadPaysId}>
                     <SelectTrigger><SelectValue placeholder="Tous les pays" /></SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="">Tous les pays</SelectItem>
+                      <SelectItem value="none">Tous les pays</SelectItem>
                       {PAYS_LIST.map(p => <SelectItem key={p.id} value={p.id}>{p.nom}</SelectItem>)}
                     </SelectContent>
                   </Select>

@@ -39,7 +39,7 @@ const Index = () => {
             <div className="p-2 rounded-lg gradient-primary">
               <Package className="h-6 w-6 text-white" />
             </div>
-            <span className="text-xl font-bold text-foreground">MANDIS_SCM</span>
+            <span className="text-xl font-bold text-foreground">SCM Pro</span>
           </div>
           <Button asChild className="gradient-primary">
             <Link to="/login">Se connecter</Link>
@@ -131,7 +131,7 @@ const Index = () => {
           <div className="gradient-primary rounded-2xl p-12 text-center text-white">
             <h2 className="text-3xl font-bold mb-4">Prêt à optimiser votre supply chain ?</h2>
             <p className="text-white/80 max-w-xl mx-auto mb-8">
-              Rejoignez des centaines d'entreprises qui font confiance à MANDIS_SCM pour gérer leurs opérations.
+              Rejoignez des centaines d'entreprises qui font confiance à SCM Pro pour gérer leurs opérations.
             </p>
             <Button size="lg" variant="secondary" asChild className="h-12 px-8">
               <Link to="/login">
@@ -150,10 +150,10 @@ const Index = () => {
             <div className="p-1.5 rounded gradient-primary">
               <Package className="h-4 w-4 text-white" />
             </div>
-            <span className="font-semibold text-foreground">MANDIS_SCM</span>
+            <span className="font-semibold text-foreground">SCM Pro</span>
           </div>
           <p className="text-sm text-muted-foreground">
-            © 2026 MANDIS_SCM. Tous droits réservés.
+            © 2026 SCM Pro. Tous droits réservés.
           </p>
         </div>
       </footer>
