@@ -23,9 +23,27 @@ import Deliveries from "./pages/Deliveries";
 import Settings from "./pages/Settings";
 import Documents from "./pages/Documents";
 import Profile from "./pages/Profile";
+import UserSettings from "./pages/UserSettings";
 import NotificationsPage from "./pages/Notifications";
+import Activity from "./pages/Activity";
+import Assistant from "./pages/Assistant";
+import Subscriptions from "./pages/Subscriptions";
 
 const queryClient = new QueryClient();
+
+const FIELD_ROLES = ['client_grossiste', 'boutique', 'commercial_terrain', 'point_de_vente'];
+
+const SettingsPage = () => {
+  const { user } = useAuth();
+  if (user && FIELD_ROLES.includes(user.role)) return <UserSettings />;
+  return <Settings />;
+};
+
+const ProfilePage = () => {
+  const { user } = useAuth();
+  if (user && FIELD_ROLES.includes(user.role)) return <UserSettings />;
+  return <Profile />;
+};
 
 // Redirect authenticated users away from auth pages
 const AuthRedirect = ({ children }: { children: React.ReactNode }) => {
@@ -59,9 +77,12 @@ const AppRoutes = () => {
       <Route path="/dashboard/products" element={<DashboardRoute><Products /></DashboardRoute>} />
       <Route path="/dashboard/deliveries" element={<DashboardRoute><Deliveries /></DashboardRoute>} />
       <Route path="/dashboard/documents" element={<DashboardRoute><Documents /></DashboardRoute>} />
-      <Route path="/dashboard/profile" element={<DashboardRoute><Profile /></DashboardRoute>} />
+      <Route path="/dashboard/profile" element={<DashboardRoute><ProfilePage /></DashboardRoute>} />
       <Route path="/dashboard/notifications" element={<DashboardRoute><NotificationsPage /></DashboardRoute>} />
-      <Route path="/dashboard/settings" element={<DashboardRoute><Settings /></DashboardRoute>} />
+      <Route path="/dashboard/activity" element={<DashboardRoute><Activity /></DashboardRoute>} />
+      <Route path="/dashboard/assistant" element={<DashboardRoute><Assistant /></DashboardRoute>} />
+      <Route path="/dashboard/subscriptions" element={<DashboardRoute><Subscriptions /></DashboardRoute>} />
+      <Route path="/dashboard/settings" element={<DashboardRoute><SettingsPage /></DashboardRoute>} />
       <Route path="/unauthorized" element={<Unauthorized />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
@@ -74,7 +95,7 @@ const App = () => (
       <AuthProvider>
         <Toaster />
         <Sonner />
-        <BrowserRouter>
+        <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
           <AppRoutes />
         </BrowserRouter>
       </AuthProvider>

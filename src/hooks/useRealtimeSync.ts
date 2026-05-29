@@ -1,32 +1,24 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 
+/**
+ * Subscribe to realtime changes on module_access and view_settings.
+ * When the admin updates settings, all connected users get refreshed data.
+ */
 export function useRealtimeSettings(onModuleAccessChange: () => void, onViewSettingsChange: () => void) {
-  const onModuleAccessChangeRef = useRef(onModuleAccessChange);
-  const onViewSettingsChangeRef = useRef(onViewSettingsChange);
-
   useEffect(() => {
-    onModuleAccessChangeRef.current = onModuleAccessChange;
-  }, [onModuleAccessChange]);
-
-  useEffect(() => {
-    onViewSettingsChangeRef.current = onViewSettingsChange;
-  }, [onViewSettingsChange]);
-
-  useEffect(() => {
-    const channelName = `settings-sync-${Math.random().toString(36).slice(2)}`;
     const channel = supabase
-      .channel(channelName)
+      .channel('settings-sync')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'module_access' }, () => {
-        onModuleAccessChangeRef.current();
+        onModuleAccessChange();
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'view_settings' }, () => {
-        onViewSettingsChangeRef.current();
+        onViewSettingsChange();
       })
       .subscribe();
 
     return () => {
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [onModuleAccessChange, onViewSettingsChange]);
 }

@@ -40,14 +40,11 @@ const Login = () => {
     e.preventDefault();
     setIsLoading(true);
     try {
-      const { error } = await supabase.functions.invoke('send-reset-password', {
-        body: {
-          email,
-          redirectTo: `${window.location.origin}/reset-password`,
-        },
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/reset-password`,
       });
       if (error) {
-        toast({ title: 'Erreur', description: 'Une erreur est survenue. Veuillez réessayer.', variant: 'destructive' });
+        toast({ title: 'Erreur', description: error.message, variant: 'destructive' });
       } else {
         setResetSent(true);
         toast({ title: 'Email envoyé', description: 'Consultez votre boîte mail pour réinitialiser votre mot de passe' });

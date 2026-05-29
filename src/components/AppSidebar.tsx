@@ -28,6 +28,9 @@ import {
   FileText,
   LogOut,
   ChevronDown,
+  History,
+  Sparkles,
+  Tv,
 } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -38,6 +41,32 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+
+const NW_ROLES: UserRole[] = ['point_de_vente', 'commercial_terrain', 'boutique', 'client_grossiste'];
+
+const MandisLogo = ({ collapsed }: { collapsed: boolean }) => (
+  <div className="bg-white border-b-2 border-[#F07800] flex items-center justify-center px-3 py-2">
+    <img
+      src="/ma-logo.png"
+      alt="Mandi's @frica Network"
+      className={collapsed ? "h-8 w-8 object-contain" : "h-11 w-auto max-w-[160px] object-contain"}
+    />
+  </div>
+);
+
+const NWLogo = ({ collapsed }: { collapsed: boolean }) => (
+  <div className="bg-[#1D44E8] flex flex-col items-center justify-center px-3 py-2">
+    <img
+      src="/nw-logo.png"
+      alt="New World TV"
+      className={collapsed ? "h-8 w-8 object-contain" : "h-14 w-auto max-w-[180px] object-contain"}
+      style={{ filter: 'brightness(0) invert(1)' }}
+    />
+    {!collapsed && (
+      <p className="text-[9px] italic text-white/60 mt-0.5 tracking-wider">by MANDI'S AFRICA</p>
+    )}
+  </div>
+);
 
 interface MenuItem {
   title: string;
@@ -55,11 +84,14 @@ const menuItems: MenuItem[] = [
   { title: 'Livraisons', url: '/dashboard/deliveries', icon: Truck, moduleKey: 'deliveries', roles: 'all' },
   { title: 'Paiements', url: '/dashboard/payments', icon: Wallet, moduleKey: 'payments', roles: 'all' },
   { title: 'Documents', url: '/dashboard/documents', icon: FileText, moduleKey: 'documents', roles: 'all' },
+  { title: 'Abonnements', url: '/dashboard/subscriptions', icon: Tv, moduleKey: 'subscriptions', roles: ['point_de_vente','boutique','commercial_terrain','vendeur','manager_general','directeur_operations','responsable_ventes','responsable_operations_pays','administrateur'] },
   { title: 'Rapports', url: '/dashboard/reports', icon: BarChart3, moduleKey: 'reports', roles: 'all' },
+  { title: 'Assistant IA', url: '/dashboard/assistant', icon: Sparkles, roles: ['manager_general', 'directeur_operations', 'administrateur', 'responsable_operations_pays', 'responsable_ventes', 'comptable', 'responsable_logistique'] },
 ];
 
 const settingsItems: MenuItem[] = [
-  { title: 'Paramètres', url: '/dashboard/settings', icon: Settings, moduleKey: 'settings', roles: ['manager_general', 'directeur_operations'] },
+  { title: 'Historique', url: '/dashboard/activity', icon: History, moduleKey: 'activity', roles: ['manager_general', 'directeur_operations', 'administrateur', 'responsable_operations_pays'] },
+  { title: 'Paramètres', url: '/dashboard/settings', icon: Settings, moduleKey: 'settings', roles: ['manager_general', 'directeur_operations', 'administrateur'] },
 ];
 
 export function AppSidebar() {
@@ -72,7 +104,7 @@ export function AppSidebar() {
   const hasAccess = (item: MenuItem): boolean => {
     if (!user) return false;
     if (!item.moduleKey) return true;
-    if (['manager_general', 'directeur_operations'].includes(user.role)) return true;
+    if (['manager_general', 'directeur_operations', 'administrateur'].includes(user.role)) return true;
     if (item.roles !== 'all' && !item.roles.includes(user.role)) return false;
     return hasModuleAccess(item.moduleKey);
   };
@@ -81,24 +113,19 @@ export function AppSidebar() {
   const filteredSettingsItems = settingsItems.filter(item => hasAccess(item));
 
   const roleConfig = user ? ROLES_CONFIG[user.role] : null;
+  const isNWRole = user ? NW_ROLES.includes(user.role) : false;
 
   return (
-    <Sidebar 
+    <Sidebar
       collapsible="icon"
       className="border-r border-sidebar-border"
     >
-      <SidebarHeader className="p-4 border-b border-sidebar-border">
-        <div className="flex items-center gap-3">
-          <div className="p-2 rounded-lg bg-sidebar-primary/20">
-            <Package className="h-6 w-6 text-sidebar-primary" />
-          </div>
-          {!collapsed && (
-            <div>
-              <span className="text-lg font-bold text-sidebar-foreground">SCM Pro</span>
-              <p className="text-xs text-sidebar-foreground/60">Supply Chain</p>
-            </div>
-          )}
-        </div>
+      <SidebarHeader className="p-0 border-b border-sidebar-border">
+        {isNWRole ? (
+          <NWLogo collapsed={collapsed} />
+        ) : (
+          <MandisLogo collapsed={collapsed} />
+        )}
       </SidebarHeader>
 
       <SidebarContent className="px-2">
@@ -110,16 +137,16 @@ export function AppSidebar() {
             <SidebarMenu>
               {filteredMenuItems.map((item) => (
                 <SidebarMenuItem key={item.title}>
-                  <SidebarMenuButton 
+                  <SidebarMenuButton
                     asChild
                     isActive={location.pathname === item.url}
                     tooltip={collapsed ? item.title : undefined}
                   >
-                    <NavLink 
-                      to={item.url} 
+                    <NavLink
+                      to={item.url}
                       end={item.url === '/dashboard'}
                       className="flex items-center gap-3 px-3 py-2 rounded-lg transition-colors text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-accent"
-                      activeClassName="bg-sidebar-accent text-sidebar-foreground font-medium"
+                      activeClassName={isNWRole ? "bg-[#1D44E8] text-white font-medium hover:bg-[#1D44E8] hover:text-white" : "bg-[#F07800] text-white font-medium hover:bg-[#F07800] hover:text-white"}
                     >
                       <item.icon className="h-5 w-5 flex-shrink-0" />
                       {!collapsed && <span>{item.title}</span>}
@@ -171,7 +198,7 @@ export function AppSidebar() {
             >
               <Avatar className="h-9 w-9">
                 <AvatarImage src={user?.avatarUrl} alt={`${user?.firstName} ${user?.lastName}`} />
-                <AvatarFallback className="bg-sidebar-primary text-sidebar-primary-foreground text-sm">
+                <AvatarFallback className={`text-sm text-white ${isNWRole ? 'bg-[#1D44E8]' : 'bg-[#F07800]'}`}>
                   {user?.firstName?.[0]}{user?.lastName?.[0]}
                 </AvatarFallback>
               </Avatar>

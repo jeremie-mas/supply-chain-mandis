@@ -1,4 +1,5 @@
 export type UserRole = 
+  | 'administrateur'
   | 'manager_general'
   | 'directeur_operations'
   | 'responsable_operations_pays'
@@ -6,6 +7,9 @@ export type UserRole =
   | 'comptable'
   | 'responsable_logistique'
   | 'vendeur'
+  | 'point_de_vente'
+  | 'commercial_terrain'
+  | 'boutique'
   | 'client_grossiste'
   | 'client_direct';
 
@@ -44,6 +48,12 @@ export const PAYS_LIST: Pays[] = [
 ];
 
 export const ROLES_CONFIG: Record<UserRole, RoleConfig> = {
+  administrateur: {
+    label: 'Administrateur',
+    description: 'Administration technique de la plateforme',
+    color: 'bg-red-600',
+    permissions: ['all']
+  },
   manager_general: {
     label: 'Manager Général',
     description: 'Supervision globale du système - tous pays',
@@ -85,6 +95,24 @@ export const ROLES_CONFIG: Record<UserRole, RoleConfig> = {
     description: 'Vente directe et gestion boutique',
     color: 'bg-pink-500',
     permissions: ['sales', 'stock_local', 'orders_create']
+  },
+  point_de_vente: {
+    label: 'Point de vente',
+    description: 'Crée des commandes et paie avant validation de la livraison',
+    color: 'bg-fuchsia-500',
+    permissions: ['orders_create', 'orders_pay', 'delivery_confirm_after_payment']
+  },
+  commercial_terrain: {
+    label: 'Commercial Terrain',
+    description: 'Crée des commandes et valide la livraison avant paiement',
+    color: 'bg-orange-500',
+    permissions: ['orders_create', 'delivery_confirm', 'orders_pay_after_delivery']
+  },
+  boutique: {
+    label: 'Boutique',
+    description: 'Crée des commandes et valide la livraison avant paiement',
+    color: 'bg-rose-500',
+    permissions: ['orders_create', 'delivery_confirm', 'orders_pay_after_delivery']
   },
   client_grossiste: {
     label: 'Client Grossiste',

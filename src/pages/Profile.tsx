@@ -1,15 +1,53 @@
 import { useState, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
-import { ROLES_CONFIG } from '@/types/auth';
+import { ROLES_CONFIG, type UserRole } from '@/types/auth';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
-import { User, Mail, Lock, Save, Loader2, CheckCircle, Camera } from 'lucide-react';
+import { User, Mail, Lock, Save, Loader2, CheckCircle, Camera, MapPin, Tv } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+
+const NW_ROLES: UserRole[] = ['point_de_vente', 'commercial_terrain', 'boutique', 'client_grossiste'];
+
+const NW_ROLE_LABELS: Record<string, string> = {
+  point_de_vente: 'Point de Vente',
+  commercial_terrain: 'Commercial Terrain',
+  boutique: 'Boutique',
+  client_grossiste: 'Grossiste',
+};
+
+const NewWorldLogo = ({ className }: { className?: string }) => (
+  <svg viewBox="0 0 220 88" className={className} aria-label="New World TV">
+    <text x="4" y="66" fontFamily="Arial Black, Impact, sans-serif" fontSize="72" fontWeight="900" fill="white" letterSpacing="-2">nw</text>
+    <text x="148" y="30" fontFamily="Arial, sans-serif" fontSize="22" fontWeight="700" fill="white">tv</text>
+    <text x="4" y="84" fontFamily="Arial, sans-serif" fontSize="14" fontWeight="700" fill="white" letterSpacing="4">NEW WORLD</text>
+  </svg>
+);
+
+const NewWorldPartnerCard = ({ role, paysId }: { role: UserRole; paysId?: string }) => (
+  <div className="rounded-xl overflow-hidden border border-[#1D44E8]/20 shadow-md">
+    <div className="bg-[#1D44E8] px-6 py-5 flex items-center justify-between">
+      <NewWorldLogo className="h-14 w-auto" />
+      <div className="text-right">
+        <p className="text-white/70 text-xs font-medium uppercase tracking-widest">Partenaire</p>
+        <p className="text-white font-bold text-lg">{NW_ROLE_LABELS[role]}</p>
+      </div>
+    </div>
+    <div className="bg-[#0F2899] px-6 py-3 flex items-center gap-4">
+      <Tv className="h-4 w-4 text-white/60 shrink-0" />
+      <p className="text-white/80 text-sm">Distribution officielle New World TV — Afrique de l'Ouest</p>
+      {paysId && (
+        <span className="ml-auto flex items-center gap-1 text-white/60 text-xs font-mono uppercase">
+          <MapPin className="h-3 w-3" />{paysId}
+        </span>
+      )}
+    </div>
+  </div>
+);
 
 const Profile = () => {
   const { user, refreshProfile } = useAuth();
@@ -116,6 +154,11 @@ const Profile = () => {
         <h1 className="text-2xl font-bold text-foreground">Mon profil</h1>
         <p className="text-muted-foreground">Gérez vos informations personnelles et votre mot de passe</p>
       </div>
+
+      {/* New World TV partner card */}
+      {NW_ROLES.includes(user.role) && (
+        <NewWorldPartnerCard role={user.role} paysId={user.paysId} />
+      )}
 
       {/* Profile overview with avatar */}
       <Card>

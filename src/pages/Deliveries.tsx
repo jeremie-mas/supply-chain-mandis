@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useViewSettings } from '@/hooks/useModuleAccess';
+import { supabase } from '@/integrations/supabase/client';
+import { DELIVER_BEFORE_PAY_ROLES, PAY_BEFORE_DELIVERY_ROLES, CAN_DEFER_PAYMENT_ROLES } from '@/lib/orderFlow';
 import { PAYS_LIST } from '@/types/auth';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -20,7 +22,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Progress } from '@/components/ui/progress';
 import {
   Truck, Search, Plus, MapPin, Clock, CheckCircle2, Package, AlertTriangle, User, Phone, Calendar,
+  CreditCard, Upload, CheckCircle, XCircle,
 } from 'lucide-react';
+import { Textarea } from '@/components/ui/textarea';
+import { Separator } from '@/components/ui/separator';
 
 type DeliveryStatus = 'en_preparation' | 'en_transit' | 'livree' | 'echouee' | 'retour';
 
@@ -82,12 +87,284 @@ const mockDeliveries: Delivery[] = [
   { id: '8', reference: 'LIV-008', orderId: 'CMD-015', clientName: 'InfoPlus SN', clientPhone: '+221 78 44 55 66', adresseLivraison: 'Plateau, Dakar', transporterId: 't4', transporterName: 'Dakar Fret', status: 'retour', datePrevue: '19 Fév 2026', dateExpedition: '17 Fév 2026', paysId: 'sn', nombreColis: 1, poids: '8 kg', notes: 'Produit refusé par le client' },
 ];
 
+type FieldOrder = {
+  id: string;
+  order_number: string;
+  total: number;
+  status: string;
+  payment_status: string | null;
+  created_at: string;
+  delivery_confirmation_status: string | null;
+};
+
+const MOBILE_MONEY_OPERATORS_DEL = [
+  { value: 'orange', label: 'Orange Money' },
+  { value: 'mtn', label: 'MTN MoMo' },
+  { value: 'moov', label: 'Moov Money' },
+  { value: 'wave', label: 'Wave' },
+];
+
+const formatCFA_del = (n: number) => `${n.toLocaleString()} F CFA`;
+
 const Deliveries = () => {
-  const { selectedPaysId } = useAuth();
+  const { selectedPaysId, user } = useAuth();
   const { isColumnVisible: v } = useViewSettings('deliveries');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [selectedDelivery, setSelectedDelivery] = useState<Delivery | null>(null);
+
+  const isSelfOrderer = !!user && ['client_grossiste', 'point_de_vente', 'commercial_terrain', 'boutique'].includes(user.role);
+  const isDeliverBeforePay = !!user && DELIVER_BEFORE_PAY_ROLES.includes(user.role as any);
+  const canDeferPayment = !!user && CAN_DEFER_PAYMENT_ROLES.includes(user.role as any);
+
+  // Field user: real orders from supabase
+  const [fieldOrders, setFieldOrders] = useState<FieldOrder[]>([]);
+  const [fieldLoading, setFieldLoading] = useState(false);
+
+  // Confirm delivery state
+  const [confirmOrder, setConfirmOrder] = useState<FieldOrder | null>(null);
+  const [confirmStatus, setConfirmStatus] = useState<'conforme' | 'litige'>('conforme');
+  const [confirmNote, setConfirmNote] = useState('');
+  const [confirmPhoto, setConfirmPhoto] = useState<File | null>(null);
+  const [confirmSubmitting, setConfirmSubmitting] = useState(false);
+
+  // Pay-after-delivery state (deliver-before-pay roles)
+  const [payOrder, setPayOrder] = useState<FieldOrder | null>(null);
+  const [payOperator, setPayOperator] = useState('orange');
+  const [payPhone, setPayPhone] = useState('');
+  const [payRef, setPayRef] = useState('');
+  const [paySubmitting, setPaySubmitting] = useState(false);
+
+  const fetchFieldOrders = async () => {
+    if (!user) return;
+    setFieldLoading(true);
+    const { data } = await supabase
+      .from('orders')
+      .select('id, order_number, total, status, payment_status, created_at, delivery_confirmation_status')
+      .eq('created_by', user.id)
+      .order('created_at', { ascending: false });
+    setFieldOrders((data as FieldOrder[]) || []);
+    setFieldLoading(false);
+  };
+
+  useEffect(() => {
+    if (!isSelfOrderer) return;
+    fetchFieldOrders();
+    const ch = supabase.channel('deliveries-field')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, fetchFieldOrders)
+      .subscribe();
+    return () => { supabase.removeChannel(ch); };
+  }, [user?.id]);
+
+  const handleConfirmDelivery = async () => {
+    if (!confirmOrder) return;
+    if (confirmStatus === 'litige' && !confirmNote.trim()) return;
+    setConfirmSubmitting(true);
+    let photoUrl: string | null = null;
+    if (confirmPhoto) {
+      const path = `deliveries/${confirmOrder.id}-${Date.now()}-${confirmPhoto.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+      const { error: upErr } = await supabase.storage.from('documents').upload(path, confirmPhoto, { upsert: false });
+      if (upErr) { setConfirmSubmitting(false); return; }
+      photoUrl = path;
+    }
+    const updates: Record<string, unknown> = {
+      delivery_confirmation_status: confirmStatus,
+      delivery_confirmation_note: confirmNote.trim() || null,
+      delivery_photo_url: photoUrl,
+      delivery_confirmed_at: new Date().toISOString(),
+    };
+    if (confirmStatus === 'conforme') updates.status = 'livree';
+    await supabase.from('orders').update(updates).eq('id', confirmOrder.id);
+    setConfirmSubmitting(false);
+    const wasDeliverBeforePay = isDeliverBeforePay && confirmStatus === 'conforme';
+    const orderForPay = confirmOrder;
+    setConfirmOrder(null);
+    setConfirmNote('');
+    setConfirmPhoto(null);
+    setConfirmStatus('conforme');
+    await fetchFieldOrders();
+    if (wasDeliverBeforePay) {
+      setPayOrder({ ...orderForPay, status: 'livree' });
+      setPayOperator('orange'); setPayPhone(''); setPayRef('');
+    }
+  };
+
+  const handleSubmitPayment = async () => {
+    if (!payOrder || !payPhone.trim() || !payRef.trim()) return;
+    setPaySubmitting(true);
+    await supabase.from('orders').update({
+      payment_method: 'mobile_money',
+      payment_operator: payOperator,
+      payment_phone: payPhone.trim(),
+      payment_reference: payRef.trim(),
+      payment_submitted_at: new Date().toISOString(),
+      payment_status: 'en_attente_validation',
+    }).eq('id', payOrder.id);
+    setPaySubmitting(false);
+    setPayOrder(null);
+    fetchFieldOrders();
+  };
+
+  // ── Vue terrain : confirmer ses livraisons ────────────────────────────────
+  if (isSelfOrderer) {
+    const toConfirm = fieldOrders.filter(o => o.status === 'en_livraison' && !o.delivery_confirmation_status);
+    const confirmed = fieldOrders.filter(o => o.status === 'livree' || o.delivery_confirmation_status === 'conforme');
+    const litige = fieldOrders.filter(o => o.delivery_confirmation_status === 'litige');
+
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">Mes Livraisons</h1>
+          <p className="text-muted-foreground">Confirmez la réception de vos commandes livrées</p>
+        </div>
+
+        <div className="grid grid-cols-3 gap-4">
+          <Card><CardContent className="p-4 flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-cyan-500/10"><Truck className="h-5 w-5 text-cyan-500" /></div>
+            <div><p className="text-xl font-bold">{toConfirm.length}</p><p className="text-xs text-muted-foreground">À confirmer</p></div>
+          </CardContent></Card>
+          <Card><CardContent className="p-4 flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-emerald-500/10"><CheckCircle2 className="h-5 w-5 text-emerald-500" /></div>
+            <div><p className="text-xl font-bold">{confirmed.length}</p><p className="text-xs text-muted-foreground">Confirmées</p></div>
+          </CardContent></Card>
+          <Card><CardContent className="p-4 flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-red-500/10"><AlertTriangle className="h-5 w-5 text-red-500" /></div>
+            <div><p className="text-xl font-bold">{litige.length}</p><p className="text-xs text-muted-foreground">Litiges</p></div>
+          </CardContent></Card>
+        </div>
+
+        {/* À confirmer */}
+        {toConfirm.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">En livraison — à confirmer</p>
+            {toConfirm.map(o => (
+              <Card key={o.id} className="border-cyan-200 bg-cyan-50/30 dark:border-cyan-800 dark:bg-cyan-950/20">
+                <CardContent className="p-4 flex items-center justify-between">
+                  <div className="space-y-0.5">
+                    <p className="font-mono font-semibold text-sm">{o.order_number}</p>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-cyan-100 text-cyan-700">
+                      <Truck className="h-3 w-3" /> En livraison
+                    </span>
+                  </div>
+                  <div className="text-right space-y-1">
+                    <p className="font-bold">{formatCFA_del(o.total)}</p>
+                    <button
+                      onClick={() => { setConfirmOrder(o); setConfirmStatus('conforme'); setConfirmNote(''); setConfirmPhoto(null); }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-colors"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Confirmer la réception
+                    </button>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+
+        {/* Historique */}
+        {confirmed.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Historique — Livrées</p>
+            {confirmed.map(o => (
+              <Card key={o.id} className="opacity-70">
+                <CardContent className="p-3 flex items-center justify-between">
+                  <p className="font-mono text-sm font-medium">{o.order_number}</p>
+                  <div className="flex items-center gap-3">
+                    <span className="text-sm font-semibold">{formatCFA_del(o.total)}</span>
+                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-emerald-100 text-emerald-700">
+                      <CheckCircle className="h-3 w-3" /> Confirmée
+                    </span>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+
+        {!fieldLoading && toConfirm.length === 0 && confirmed.length === 0 && (
+          <div className="text-center py-12 text-muted-foreground">
+            <Truck className="h-12 w-12 mx-auto mb-3 opacity-40" />
+            <p>Aucune livraison en cours.</p>
+          </div>
+        )}
+
+        {/* Dialog confirmation */}
+        <Dialog open={!!confirmOrder} onOpenChange={open => !open && setConfirmOrder(null)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2"><CheckCircle2 className="h-5 w-5 text-primary" /> Confirmer la livraison</DialogTitle>
+              <DialogDescription>Commande {confirmOrder?.order_number} — Indiquez si la marchandise est conforme ou signalez un litige.</DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-4 py-2">
+              <div className="grid grid-cols-2 gap-3">
+                <Button type="button" variant={confirmStatus === 'conforme' ? 'default' : 'outline'} className={confirmStatus === 'conforme' ? 'gradient-primary' : ''} onClick={() => setConfirmStatus('conforme')}>
+                  <CheckCircle className="mr-2 h-4 w-4" /> Conforme
+                </Button>
+                <Button type="button" variant={confirmStatus === 'litige' ? 'destructive' : 'outline'} onClick={() => setConfirmStatus('litige')}>
+                  <AlertTriangle className="mr-2 h-4 w-4" /> Litige
+                </Button>
+              </div>
+              <div className="space-y-2">
+                <Label>{confirmStatus === 'litige' ? 'Motif du litige *' : 'Commentaire (optionnel)'}</Label>
+                <Textarea value={confirmNote} onChange={e => setConfirmNote(e.target.value)} placeholder={confirmStatus === 'litige' ? 'Produit manquant, abîmé, etc.' : 'Commentaire pour notre équipe…'} maxLength={500} />
+              </div>
+              <div className="space-y-2">
+                <Label className="flex items-center gap-2"><Upload className="h-4 w-4" /> Photo justificative (optionnelle)</Label>
+                <input type="file" accept="image/*" className="text-sm" onChange={e => setConfirmPhoto(e.target.files?.[0] || null)} />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setConfirmOrder(null)}>Annuler</Button>
+              <Button
+                className={confirmStatus === 'conforme' ? 'gradient-primary' : ''}
+                variant={confirmStatus === 'litige' ? 'destructive' : 'default'}
+                onClick={handleConfirmDelivery}
+                disabled={confirmSubmitting || (confirmStatus === 'litige' && !confirmNote.trim())}
+              >
+                {confirmSubmitting ? 'Envoi…' : 'Envoyer la confirmation'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        {/* Dialog paiement après livraison (deliver-before-pay) */}
+        <Dialog open={!!payOrder} onOpenChange={o => !o && setPayOrder(null)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2"><CreditCard className="h-5 w-5 text-primary" /> Paiement Mobile Money</DialogTitle>
+              <DialogDescription>Commande {payOrder?.order_number} — Montant : <strong>{payOrder ? formatCFA_del(payOrder.total) : ''}</strong></DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-4 py-2">
+              <div className="space-y-2">
+                <Label>Opérateur</Label>
+                <Select value={payOperator} onValueChange={setPayOperator}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {MOBILE_MONEY_OPERATORS_DEL.map(op => <SelectItem key={op.value} value={op.value}>{op.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Numéro émetteur</Label>
+                <Input value={payPhone} onChange={e => setPayPhone(e.target.value)} placeholder="+225 07 00 00 00 00" maxLength={20} />
+              </div>
+              <div className="space-y-2">
+                <Label>Référence transaction</Label>
+                <Input value={payRef} onChange={e => setPayRef(e.target.value)} placeholder="Ex. MP260520.1234.A12345" maxLength={64} />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setPayOrder(null)}>{canDeferPayment ? 'Plus tard' : 'Annuler'}</Button>
+              <Button className="gradient-primary" onClick={handleSubmitPayment} disabled={paySubmitting || !payPhone.trim() || !payRef.trim()}>
+                {paySubmitting ? 'Envoi…' : 'Soumettre le paiement'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </div>
+    );
+  }
+  // ── Fin vue terrain ──────────────────────────────────────────────────────────
 
   const countryFiltered = mockDeliveries.filter(d => selectedPaysId === 'all' || d.paysId === selectedPaysId);
   const countryTransporters = mockTransporters.filter(t => selectedPaysId === 'all' || t.paysId === selectedPaysId);

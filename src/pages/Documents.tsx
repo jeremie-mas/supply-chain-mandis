@@ -121,9 +121,13 @@ const Documents = () => {
     setUploading(false);
   };
 
-  const handleDownload = (doc: DocumentRow) => {
-    const { data } = supabase.storage.from('documents').getPublicUrl(doc.file_path);
-    window.open(data.publicUrl, '_blank');
+  const handleDownload = async (doc: DocumentRow) => {
+    const { data, error } = await supabase.storage.from('documents').createSignedUrl(doc.file_path, 60);
+    if (error || !data) {
+      toast({ title: 'Erreur', description: error?.message || 'Lien indisponible', variant: 'destructive' });
+      return;
+    }
+    window.open(data.signedUrl, '_blank');
   };
 
   const handleDelete = async (doc: DocumentRow) => {

@@ -24,8 +24,10 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import {
-  Users, Search, Plus, MoreHorizontal, Edit, Shield, UserCheck, UserX, Loader2, Mail,
+  Users, Search, Plus, MoreHorizontal, Edit, Shield, UserCheck, UserX, Loader2, Mail, PackageSearch, MapPin,
 } from 'lucide-react';
+import ClientProductAccessDialog from '@/components/ClientProductAccessDialog';
+import CommercialZonesDialog from '@/components/CommercialZonesDialog';
 
 interface AdminUser {
   id: string;
@@ -40,6 +42,7 @@ interface AdminUser {
 }
 
 const GLOBAL_ROLES: UserRole[] = ['manager_general', 'directeur_operations'];
+const CLIENT_ROLES: UserRole[] = ['client_grossiste','point_de_vente','commercial_terrain','boutique','client_direct'];
 
 const UsersAdmin = () => {
   const { selectedPaysId, user: currentUser } = useAuth();
@@ -48,6 +51,8 @@ const UsersAdmin = () => {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
+  const [accessUser, setAccessUser] = useState<AdminUser | null>(null);
+  const [zonesUser, setZonesUser] = useState<AdminUser | null>(null);
   const [statusFilter, setStatusFilter] = useState('all');
   const [editUser, setEditUser] = useState<AdminUser | null>(null);
   const [showCreate, setShowCreate] = useState(false);
@@ -249,7 +254,7 @@ const UsersAdmin = () => {
           <h1 className="text-2xl font-bold text-foreground">Administration des Utilisateurs</h1>
           <p className="text-muted-foreground">Gestion des comptes, rôles et permissions</p>
         </div>
-        {currentUser?.role === 'manager_general' && (
+        {(currentUser?.role === 'manager_general' || currentUser?.role === 'administrateur') && (
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => setShowInvite(true)}>
               <Mail className="mr-2 h-4 w-4" /> Inviter
@@ -356,7 +361,7 @@ const UsersAdmin = () => {
                       </TableCell>
                       <TableCell className="text-muted-foreground text-sm">{user.createdAt}</TableCell>
                       <TableCell>
-                        {currentUser?.role === 'manager_general' && (
+                        {(currentUser?.role === 'manager_general' || currentUser?.role === 'administrateur') && (
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                               <Button variant="ghost" size="icon"><MoreHorizontal className="h-4 w-4" /></Button>
@@ -365,6 +370,16 @@ const UsersAdmin = () => {
                               <DropdownMenuItem onClick={() => openEdit(user)}>
                                 <Edit className="mr-2 h-4 w-4" /> Modifier
                               </DropdownMenuItem>
+                              {CLIENT_ROLES.includes(user.role) && (
+                                <DropdownMenuItem onClick={() => setAccessUser(user)}>
+                                  <PackageSearch className="mr-2 h-4 w-4" /> Accès produits
+                                </DropdownMenuItem>
+                              )}
+                              {(user.role === 'commercial_terrain' || user.role === 'point_de_vente' || user.role === 'boutique' || user.role === 'vendeur') && (
+                                <DropdownMenuItem onClick={() => setZonesUser(user)}>
+                                  <MapPin className="mr-2 h-4 w-4" /> Zones d'intervention
+                                </DropdownMenuItem>
+                              )}
                             </DropdownMenuContent>
                           </DropdownMenu>
                         )}
@@ -529,6 +544,24 @@ const UsersAdmin = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {accessUser && (
+        <ClientProductAccessDialog
+          open={!!accessUser}
+          onClose={() => setAccessUser(null)}
+          clientUserId={accessUser.userId}
+          clientName={`${accessUser.firstName} ${accessUser.lastName}`.trim() || accessUser.email}
+          clientPaysId={accessUser.paysId}
+        />
+      )}
+      {zonesUser && (
+        <CommercialZonesDialog
+          open={!!zonesUser}
+          onClose={() => setZonesUser(null)}
+          userId={zonesUser.userId}
+          userName={`${zonesUser.firstName} ${zonesUser.lastName}`.trim() || zonesUser.email}
+          paysId={zonesUser.paysId || 'tg'}
+        />
+      )}
     </div>
   );
 };

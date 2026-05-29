@@ -13,9 +13,13 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Label } from '@/components/ui/label';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Separator } from '@/components/ui/separator';
-import { ShoppingCart, Search, Plus, Clock, CheckCircle, AlertTriangle, XCircle, Truck, Eye, Package } from 'lucide-react';
+import { Textarea } from '@/components/ui/textarea';
+import { ShoppingCart, Search, Plus, Clock, CheckCircle, AlertTriangle, XCircle, Truck, Eye, Package, CreditCard, ShieldCheck, PackageCheck, AlertOctagon, Upload, Send } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import type { Tables } from '@/integrations/supabase/types';
+import { flowLabelForRole, PAY_BEFORE_DELIVERY_ROLES, DELIVER_BEFORE_PAY_ROLES, CAN_DEFER_PAYMENT_ROLES } from '@/lib/orderFlow';
+import LocalitySelector, { LocalityValue } from '@/components/LocalitySelector';
+import { useCommercialZones } from '@/hooks/useCommercialZones';
 
 type OrderRow = Tables<'orders'>;
 type OrderItemRow = Tables<'order_items'>;
@@ -25,13 +29,14 @@ interface OrderWithItems extends OrderRow {
   order_items: OrderItemRow[];
 }
 
-type OrderStatus = 'en_attente' | 'validee' | 'en_preparation' | 'en_livraison' | 'livree' | 'annulee';
+type OrderStatus = 'en_attente' | 'validee_do' | 'validee_ventes' | 'en_preparation' | 'en_livraison' | 'livree' | 'annulee';
 
 const formatCFA = (amount: number) => `${amount.toLocaleString()} F CFA`;
 
 const statusConfig: Record<OrderStatus, { label: string; icon: React.ElementType; className: string }> = {
   en_attente: { label: 'En attente', icon: Clock, className: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400' },
-  validee: { label: 'Validée', icon: CheckCircle, className: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-400' },
+  validee_do: { label: 'Validée DO', icon: ShieldCheck, className: 'bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-400' },
+  validee_ventes: { label: 'Validée Ventes', icon: CheckCircle, className: 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-400' },
   en_preparation: { label: 'En préparation', icon: Package, className: 'bg-purple-100 text-purple-700 dark:bg-purple-900/40 dark:text-purple-400' },
   en_livraison: { label: 'En livraison', icon: Truck, className: 'bg-cyan-100 text-cyan-700 dark:bg-cyan-900/40 dark:text-cyan-400' },
   livree: { label: 'Livrée', icon: CheckCircle, className: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400' },
@@ -40,9 +45,17 @@ const statusConfig: Record<OrderStatus, { label: string; icon: React.ElementType
 
 const paymentConfig: Record<string, { label: string; className: string }> = {
   en_attente: { label: 'En attente', className: 'bg-amber-100 text-amber-700' },
+  en_attente_validation: { label: 'À valider', className: 'bg-blue-100 text-blue-700' },
   paye: { label: 'Payé', className: 'bg-emerald-100 text-emerald-700' },
   partiel: { label: 'Partiel', className: 'bg-orange-100 text-orange-700' },
 };
+
+const MOBILE_MONEY_OPERATORS = [
+  { value: 'orange', label: 'Orange Money' },
+  { value: 'mtn', label: 'MTN MoMo' },
+  { value: 'moov', label: 'Moov Money' },
+  { value: 'wave', label: 'Wave' },
+];
 
 const Orders = () => {
   const { selectedPaysId, user } = useAuth();
@@ -60,11 +73,48 @@ const Orders = () => {
   const [newClient, setNewClient] = useState('');
   const [newClientType, setNewClientType] = useState<'grossiste' | 'boutique'>('grossiste');
   const [newItems, setNewItems] = useState<{ product_id: string; quantity: number }[]>([{ product_id: '', quantity: 1 }]);
+  const [newLocality, setNewLocality] = useState<LocalityValue>({});
+  const { zones: myZones } = useCommercialZones(user?.id);
+  const FIELD_ROLES = ['commercial_terrain','point_de_vente','boutique','vendeur'];
+  const needsLocality = !!user && FIELD_ROLES.includes(user.role);
+
+  // Payment popup
+  const [payOrder, setPayOrder] = useState<OrderWithItems | null>(null);
+  const [payOperator, setPayOperator] = useState('orange');
+  const [payPhone, setPayPhone] = useState('');
+  const [payRef, setPayRef] = useState('');
+  const [paySubmitting, setPaySubmitting] = useState(false);
+
+  // Comptable validation
+  const [validatePay, setValidatePay] = useState<OrderWithItems | null>(null);
+
+  // Client delivery confirmation
+  const [confirmOrder, setConfirmOrder] = useState<OrderWithItems | null>(null);
+  const [confirmStatus, setConfirmStatus] = useState<'conforme' | 'litige'>('conforme');
+  const [confirmNote, setConfirmNote] = useState('');
+  const [confirmPhoto, setConfirmPhoto] = useState<File | null>(null);
+  const [confirmSubmitting, setConfirmSubmitting] = useState(false);
+
+  const isPayBeforeDelivery = PAY_BEFORE_DELIVERY_ROLES.includes(user?.role as any);
+  const isDeliverBeforePay = DELIVER_BEFORE_PAY_ROLES.includes(user?.role as any);
+  const canDeferPayment = CAN_DEFER_PAYMENT_ROLES.includes(user?.role as any);
+  const isComptable = user?.role === 'comptable';
+  const isSelfOrderer = isPayBeforeDelivery || isDeliverBeforePay;
+  const isDO = user?.role === 'directeur_operations' || user?.role === 'manager_general';
+  const isRespVentes = user?.role === 'responsable_ventes';
+  const isLogistics = user?.role === 'responsable_logistique'
+    || user?.role === 'responsable_operations_pays'
+    || user?.role === 'manager_general'
+    || user?.role === 'directeur_operations';
+  const selfClientName = user ? (`${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email || '') : '';
+  const selfClientType: 'grossiste' | 'boutique' = user?.role === 'client_grossiste' ? 'grossiste' : 'boutique';
 
   const fetchOrders = async () => {
     setLoading(true);
     let query = supabase.from('orders').select('*, order_items(*)').order('created_at', { ascending: false });
     if (selectedPaysId !== 'all') query = query.eq('pays_id', selectedPaysId);
+    // Les profils "client" (4 rôles) ne voient que leurs propres commandes
+    if (isSelfOrderer && user) query = query.eq('created_by', user.id);
     const { data, error } = await query;
     if (error) toast({ title: 'Erreur', description: error.message, variant: 'destructive' });
     else setOrders((data as OrderWithItems[]) || []);
@@ -78,7 +128,7 @@ const Orders = () => {
     setProducts(data || []);
   };
 
-  useEffect(() => { fetchOrders(); fetchProducts(); }, [selectedPaysId]);
+  useEffect(() => { fetchOrders(); fetchProducts(); }, [selectedPaysId, user?.id, user?.role]);
 
   useEffect(() => {
     const channel = supabase.channel('orders-changes')
@@ -101,7 +151,9 @@ const Orders = () => {
   };
 
   const handleCreateOrder = async () => {
-    if (!newClient || newItems.some(i => !i.product_id || i.quantity <= 0)) return;
+    const clientName = isSelfOrderer ? selfClientName : newClient;
+    const clientType = isSelfOrderer ? selfClientType : newClientType;
+    if (!clientName || newItems.some(i => !i.product_id || i.quantity <= 0)) return;
     const paysId = selectedPaysId !== 'all' ? selectedPaysId : (user?.paysId || 'ci');
     const orderNumber = `CMD-${paysId.toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
     let total = 0;
@@ -112,21 +164,164 @@ const Orders = () => {
       total += product.prix_vente * item.quantity;
       itemsToInsert.push({ product_id: product.id, product_name: product.name + (product.sous_type ? ` ${product.sous_type}` : ''), quantity: item.quantity, unit_price: product.prix_vente });
     }
-    const { data: order, error } = await supabase.from('orders').insert({ order_number: orderNumber, client: newClient, client_type: newClientType, total, pays_id: paysId }).select().single();
+    // Vérification d'éligibilité côté serveur pour les profils client
+    if (isSelfOrderer) {
+      const { data: check, error: checkErr } = await supabase.rpc('check_client_order_allowed', {
+        _items: itemsToInsert.map(i => ({ product_id: i.product_id, product_name: i.product_name, quantity: i.quantity })) as any,
+      });
+      if (checkErr) { toast({ title: 'Vérification impossible', description: checkErr.message, variant: 'destructive' }); return; }
+      const result = check as { allowed: boolean; errors: Array<{ product_name?: string; reason: string; quota?: number; used?: number; requested?: number }> } | null;
+      if (result && !result.allowed) {
+        const msgs = (result.errors || []).map(e => {
+          if (e.reason === 'not_allowed') return `• ${e.product_name || 'Produit'} : non autorisé pour votre compte`;
+          if (e.reason === 'quota_exceeded') return `• ${e.product_name || 'Produit'} : quota mensuel dépassé (${e.used}/${e.quota}, demande ${e.requested})`;
+          return `• ${e.product_name || 'Produit'} : ${e.reason}`;
+        }).join('\n');
+        toast({ title: 'Commande refusée', description: msgs, variant: 'destructive' });
+        return;
+      }
+    }
+    if (needsLocality && (!newLocality.region || !newLocality.canton)) {
+      toast({ title: 'Localité requise', description: 'Sélectionnez au moins la région et le canton.', variant: 'destructive' });
+      return;
+    }
+    const { data: order, error } = await supabase.from('orders').insert({
+      order_number: orderNumber, client: clientName, client_type: clientType, total, pays_id: paysId, created_by: user?.id ?? null,
+      locality_region: newLocality.region || null,
+      locality_prefecture: newLocality.prefecture || null,
+      locality_commune: newLocality.commune || null,
+      locality_canton: newLocality.canton || null,
+      locality_name: newLocality.localite || null,
+    } as any).select().single();
     if (error || !order) { toast({ title: 'Erreur', description: error?.message || 'Erreur création', variant: 'destructive' }); return; }
     const { error: itemsError } = await supabase.from('order_items').insert(itemsToInsert.map(i => ({ ...i, order_id: order.id })));
     if (itemsError) { toast({ title: 'Erreur articles', description: itemsError.message, variant: 'destructive' }); return; }
-    toast({ title: 'Commande créée', description: `${orderNumber} — ${formatCFA(total)}` });
+    toast({ title: 'Commande envoyée', description: `${orderNumber} — En attente de validation par le DO puis le Responsable Ventes.` });
     setNewOrderOpen(false);
     setNewClient('');
+    setNewLocality({});
     setNewItems([{ product_id: '', quantity: 1 }]);
+    await fetchOrders();
+  };
+
+  const handleValidateAsDO = async (order: OrderWithItems) => {
+    const validator = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email || 'DO';
+    const { error } = await supabase.from('orders').update({
+      status: 'validee_do',
+      validation_do_at: new Date().toISOString(),
+      validation_do_by: user?.id ?? null,
+      validation_do_by_name: validator,
+    }).eq('id', order.id);
+    if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
+    toast({ title: 'Validée par le DO', description: `${order.order_number} — Le Responsable Ventes a été notifié.` });
+    setSelectedOrder(null); fetchOrders();
+  };
+
+  const handleValidateAsVentes = async (order: OrderWithItems) => {
+    const validator = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email || 'Resp. Ventes';
+    const { error } = await supabase.from('orders').update({
+      status: 'validee_ventes',
+      validation_ventes_at: new Date().toISOString(),
+      validation_ventes_by: user?.id ?? null,
+      validation_ventes_by_name: validator,
+    }).eq('id', order.id);
+    if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
+    toast({ title: 'Commande validée', description: `${order.order_number} — Le client peut procéder au paiement. Stock décrémenté.` });
+    setSelectedOrder(null); fetchOrders();
+  };
+
+  // Soumission paiement Mobile Money (client)
+  const handleSubmitPayment = async () => {
+    if (!payOrder || !payPhone.trim() || !payRef.trim()) return;
+    setPaySubmitting(true);
+    const { error } = await supabase.from('orders').update({
+      payment_method: 'mobile_money',
+      payment_operator: payOperator,
+      payment_phone: payPhone.trim(),
+      payment_reference: payRef.trim(),
+      payment_submitted_at: new Date().toISOString(),
+      payment_status: 'en_attente_validation',
+    }).eq('id', payOrder.id);
+    setPaySubmitting(false);
+    if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
+    toast({ title: 'Paiement soumis', description: 'Le comptable a été notifié pour validation.' });
+    setPayOrder(null);
     fetchOrders();
   };
 
-  const handleValidateOrder = async (order: OrderWithItems) => {
-    const { error } = await supabase.from('orders').update({ status: 'validee' }).eq('id', order.id);
-    if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); }
-    else { toast({ title: 'Commande validée', description: `${order.order_number} — Le stock a été automatiquement décrémenté.` }); setSelectedOrder(null); fetchOrders(); }
+  // Validation comptable
+  const handleValidatePayment = async (order: OrderWithItems) => {
+    const validator = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email || 'Comptable';
+    const { error } = await supabase.from('orders').update({
+      payment_status: 'paye',
+      payment_validated_by: validator,
+      payment_validated_at: new Date().toISOString(),
+    }).eq('id', order.id);
+    if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
+    toast({ title: 'Paiement validé', description: `${order.order_number} — Logistique notifiée pour expédition.` });
+    setValidatePay(null);
+    setSelectedOrder(null);
+    fetchOrders();
+  };
+
+  // Logistique : marquer la commande comme expédiée
+  const handleMarkShipped = async (order: OrderWithItems) => {
+    const { error } = await supabase.from('orders').update({ status: 'en_livraison' }).eq('id', order.id);
+    if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
+    toast({ title: 'Commande expédiée', description: `${order.order_number} — Le client peut suivre la livraison en temps réel.` });
+    setSelectedOrder(null);
+    fetchOrders();
+  };
+
+  // Confirmation livraison par le client
+  const handleConfirmDelivery = async () => {
+    if (!confirmOrder) return;
+    if (confirmStatus === 'litige' && !confirmNote.trim()) {
+      toast({ title: 'Motif requis', description: 'Décrivez le problème rencontré.', variant: 'destructive' });
+      return;
+    }
+    setConfirmSubmitting(true);
+    let photoUrl: string | null = null;
+    if (confirmPhoto) {
+      const path = `deliveries/${confirmOrder.id}-${Date.now()}-${confirmPhoto.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+      const { error: upErr } = await supabase.storage.from('documents').upload(path, confirmPhoto, { upsert: false });
+      if (upErr) {
+        setConfirmSubmitting(false);
+        toast({ title: 'Upload échoué', description: upErr.message, variant: 'destructive' });
+        return;
+      }
+      // Bucket is private; store the storage path and generate signed URLs at view time.
+      photoUrl = path;
+    }
+    const updates: any = {
+      delivery_confirmation_status: confirmStatus,
+      delivery_confirmation_note: confirmNote.trim() || null,
+      delivery_photo_url: photoUrl,
+      delivery_confirmed_at: new Date().toISOString(),
+    };
+    if (confirmStatus === 'conforme') updates.status = 'livree';
+    const { error } = await supabase.from('orders').update(updates).eq('id', confirmOrder.id);
+    setConfirmSubmitting(false);
+    if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
+    toast({
+      title: confirmStatus === 'conforme' ? 'Livraison confirmée' : 'Litige enregistré',
+      description: confirmStatus === 'conforme' ? 'Merci d\'avoir confirmé la réception.' : 'Notre équipe va vous recontacter.',
+    });
+    const wasDeliverBeforePay = isDeliverBeforePay && confirmStatus === 'conforme';
+    const orderForPay = confirmOrder;
+    setConfirmOrder(null);
+    setSelectedOrder(null);
+    setConfirmNote('');
+    setConfirmPhoto(null);
+    setConfirmStatus('conforme');
+    fetchOrders();
+    // Enchaîner sur le paiement pour les rôles livraison-avant-paiement
+    if (wasDeliverBeforePay && orderForPay) {
+      setPayOrder({ ...orderForPay, status: 'livree' } as OrderWithItems);
+      setPayOperator('orange');
+      setPayPhone('');
+      setPayRef('');
+    }
   };
 
   const v = isColumnVisible;
@@ -135,8 +330,14 @@ const Orders = () => {
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Gestion des Commandes</h1>
-          <p className="text-muted-foreground">Suivi et gestion de toutes les commandes</p>
+          <h1 className="text-2xl font-bold text-foreground">
+            {isSelfOrderer ? 'Mes Commandes' : 'Gestion des Commandes'}
+          </h1>
+          <p className="text-muted-foreground">
+            {isSelfOrderer
+              ? (isPayBeforeDelivery ? 'Passez une commande — payez — suivez la livraison' : 'Passez une commande — suivez la livraison — payez')
+              : 'Suivi et gestion de toutes les commandes'}
+          </p>
         </div>
         <Dialog open={newOrderOpen} onOpenChange={setNewOrderOpen}>
           <DialogTrigger asChild>
@@ -148,19 +349,26 @@ const Orders = () => {
               <DialogDescription>Sélectionnez les produits et quantités.</DialogDescription>
             </DialogHeader>
             <div className="grid gap-4 py-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2"><Label>Client</Label><Input value={newClient} onChange={e => setNewClient(e.target.value)} placeholder="Nom du client" /></div>
-                <div className="space-y-2">
-                  <Label>Type</Label>
-                  <Select value={newClientType} onValueChange={(v: 'grossiste' | 'boutique') => setNewClientType(v)}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="grossiste">Grossiste</SelectItem>
-                      <SelectItem value="boutique">Boutique</SelectItem>
-                    </SelectContent>
-                  </Select>
+              {isSelfOrderer ? (
+                <div className="rounded-md border border-border bg-muted/30 px-3 py-2 text-sm">
+                  <p className="text-muted-foreground text-xs">Commande passée en votre nom</p>
+                  <p className="font-medium">{selfClientName} <span className="text-muted-foreground text-xs">({selfClientType === 'grossiste' ? 'Grossiste' : 'Boutique'})</span></p>
                 </div>
-              </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2"><Label>Client</Label><Input value={newClient} onChange={e => setNewClient(e.target.value)} placeholder="Nom du client" /></div>
+                  <div className="space-y-2">
+                    <Label>Type</Label>
+                    <Select value={newClientType} onValueChange={(v: 'grossiste' | 'boutique') => setNewClientType(v)}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="grossiste">Grossiste</SelectItem>
+                        <SelectItem value="boutique">Boutique</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+              )}
               <div className="space-y-2">
                 <Label>Articles</Label>
                 {newItems.map((item, idx) => (
@@ -179,34 +387,67 @@ const Orders = () => {
                 ))}
                 <Button variant="outline" size="sm" onClick={() => setNewItems([...newItems, { product_id: '', quantity: 1 }])}><Plus className="mr-1 h-3 w-3" /> Ajouter un article</Button>
               </div>
+              {needsLocality && (
+                <div className="space-y-2">
+                  <Label>Localité d'intervention {user?.role === 'commercial_terrain' && <span className="text-xs text-muted-foreground">(parmi vos zones affectées)</span>}</Label>
+                  <LocalitySelector
+                    paysId="tg"
+                    zones={user?.role === 'commercial_terrain' ? myZones : []}
+                    value={newLocality}
+                    onChange={setNewLocality}
+                    compact
+                  />
+                </div>
+              )}
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setNewOrderOpen(false)}>Annuler</Button>
-              <Button className="gradient-primary" onClick={handleCreateOrder} disabled={!newClient || newItems.some(i => !i.product_id)}>Créer</Button>
+              <Button className="gradient-primary" onClick={handleCreateOrder} disabled={(!isSelfOrderer && !newClient) || (isSelfOrderer && !selfClientName) || newItems.some(i => !i.product_id)}>Créer</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
       </div>
 
       {/* Stats */}
-      <div className="grid gap-4 md:grid-cols-4">
-        {v('kpi_total') && <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-blue-500/10"><ShoppingCart className="h-5 w-5 text-blue-500" /></div>
-          <div><p className="text-2xl font-bold">{stats.total}</p><p className="text-sm text-muted-foreground">Total commandes</p></div>
-        </CardContent></Card>}
-        {v('kpi_en_cours') && <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-amber-500/10"><Clock className="h-5 w-5 text-amber-500" /></div>
-          <div><p className="text-2xl font-bold">{stats.enCours}</p><p className="text-sm text-muted-foreground">En cours</p></div>
-        </CardContent></Card>}
-        {v('kpi_livrees') && <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-emerald-500/10"><CheckCircle className="h-5 w-5 text-emerald-500" /></div>
-          <div><p className="text-2xl font-bold">{stats.livrees}</p><p className="text-sm text-muted-foreground">Livrées</p></div>
-        </CardContent></Card>}
-        {v('kpi_ca') && <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-purple-500/10"><ShoppingCart className="h-5 w-5 text-purple-500" /></div>
-          <div><p className="text-2xl font-bold">{formatCFA(stats.ca)}</p><p className="text-sm text-muted-foreground">Chiffre d'affaires</p></div>
-        </CardContent></Card>}
-      </div>
+      {isSelfOrderer ? (
+        <div className="grid gap-4 grid-cols-2">
+          <Card><CardContent className="p-4 flex items-center gap-4">
+            <div className="p-3 rounded-xl bg-amber-500/10"><Clock className="h-5 w-5 text-amber-500" /></div>
+            <div><p className="text-2xl font-bold">{stats.enCours}</p><p className="text-sm text-muted-foreground">En cours</p></div>
+          </CardContent></Card>
+          <Card><CardContent className="p-4 flex items-center gap-4">
+            <div className="p-3 rounded-xl bg-emerald-500/10"><CheckCircle className="h-5 w-5 text-emerald-500" /></div>
+            <div><p className="text-2xl font-bold">{stats.livrees}</p><p className="text-sm text-muted-foreground">Livrées</p></div>
+          </CardContent></Card>
+        </div>
+      ) : (
+        <>
+          {flowLabelForRole(user?.role) && (
+            <div className="rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-primary" />
+              <span><strong>Flux applicable :</strong> {flowLabelForRole(user?.role)}.</span>
+            </div>
+          )}
+          <div className="grid gap-4 md:grid-cols-4">
+            {v('kpi_total') && <Card><CardContent className="p-4 flex items-center gap-4">
+              <div className="p-3 rounded-xl bg-blue-500/10"><ShoppingCart className="h-5 w-5 text-blue-500" /></div>
+              <div><p className="text-2xl font-bold">{stats.total}</p><p className="text-sm text-muted-foreground">Total commandes</p></div>
+            </CardContent></Card>}
+            {v('kpi_en_cours') && <Card><CardContent className="p-4 flex items-center gap-4">
+              <div className="p-3 rounded-xl bg-amber-500/10"><Clock className="h-5 w-5 text-amber-500" /></div>
+              <div><p className="text-2xl font-bold">{stats.enCours}</p><p className="text-sm text-muted-foreground">En cours</p></div>
+            </CardContent></Card>}
+            {v('kpi_livrees') && <Card><CardContent className="p-4 flex items-center gap-4">
+              <div className="p-3 rounded-xl bg-emerald-500/10"><CheckCircle className="h-5 w-5 text-emerald-500" /></div>
+              <div><p className="text-2xl font-bold">{stats.livrees}</p><p className="text-sm text-muted-foreground">Livrées</p></div>
+            </CardContent></Card>}
+            {v('kpi_ca') && <Card><CardContent className="p-4 flex items-center gap-4">
+              <div className="p-3 rounded-xl bg-purple-500/10"><ShoppingCart className="h-5 w-5 text-purple-500" /></div>
+              <div><p className="text-2xl font-bold">{formatCFA(stats.ca)}</p><p className="text-sm text-muted-foreground">Chiffre d'affaires</p></div>
+            </CardContent></Card>}
+          </div>
+        </>
+      )}
 
       {/* Orders Table */}
       <Card>
@@ -230,15 +471,28 @@ const Orders = () => {
             <Table>
               <TableHeader>
                 <TableRow>
-                  {v('order_number') && <TableHead>N° Commande</TableHead>}
-                  {v('client') && <TableHead>Client</TableHead>}
-                  {v('client_type') && <TableHead>Type</TableHead>}
-                  {v('status') && <TableHead>Statut</TableHead>}
-                  {v('payment_status') && <TableHead>Paiement</TableHead>}
-                  {v('total') && <TableHead className="text-right">Montant</TableHead>}
-                  <TableHead>Date</TableHead>
-                  {v('pays_id') && <TableHead>Pays</TableHead>}
-                  <TableHead></TableHead>
+                  {isSelfOrderer ? (
+                    <>
+                      <TableHead>N° Commande</TableHead>
+                      <TableHead>Avancement</TableHead>
+                      <TableHead>Paiement</TableHead>
+                      <TableHead className="text-right">Montant</TableHead>
+                      <TableHead>Date</TableHead>
+                      <TableHead></TableHead>
+                    </>
+                  ) : (
+                    <>
+                      {v('order_number') && <TableHead>N° Commande</TableHead>}
+                      {v('client') && <TableHead>Client</TableHead>}
+                      {v('client_type') && <TableHead>Type</TableHead>}
+                      {v('status') && <TableHead>Statut</TableHead>}
+                      {v('payment_status') && <TableHead>Paiement</TableHead>}
+                      {v('total') && <TableHead className="text-right">Montant</TableHead>}
+                      <TableHead>Date</TableHead>
+                      {v('pays_id') && <TableHead>Pays</TableHead>}
+                      <TableHead></TableHead>
+                    </>
+                  )}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -247,15 +501,34 @@ const Orders = () => {
                   const pc = paymentConfig[order.payment_status] || paymentConfig.en_attente;
                   return (
                     <TableRow key={order.id} className="cursor-pointer" onClick={() => setSelectedOrder(order)}>
-                      {v('order_number') && <TableCell className="font-mono font-medium">{order.order_number}</TableCell>}
-                      {v('client') && <TableCell className="font-medium">{order.client}</TableCell>}
-                      {v('client_type') && <TableCell><Badge variant="outline">{order.client_type === 'grossiste' ? 'Grossiste' : 'Boutique'}</Badge></TableCell>}
-                      {v('status') && <TableCell><span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium ${sc.className}`}><sc.icon className="h-3 w-3" />{sc.label}</span></TableCell>}
-                      {v('payment_status') && <TableCell><span className={`inline-flex px-2 py-1 rounded-full text-xs font-medium ${pc.className}`}>{pc.label}</span></TableCell>}
-                      {v('total') && <TableCell className="text-right font-semibold">{formatCFA(order.total)}</TableCell>}
-                      <TableCell className="text-muted-foreground text-sm">{new Date(order.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' })}</TableCell>
-                      {v('pays_id') && <TableCell><Badge variant="outline">{PAYS_LIST.find(p => p.id === order.pays_id)?.code || '—'}</Badge></TableCell>}
-                      <TableCell><Button variant="ghost" size="icon"><Eye className="h-4 w-4" /></Button></TableCell>
+                      {isSelfOrderer ? (
+                        <>
+                          <TableCell className="font-mono font-medium text-sm">{order.order_number}</TableCell>
+                          <TableCell>
+                            <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium ${sc.className}`}>
+                              <sc.icon className="h-3 w-3" />{sc.label}
+                            </span>
+                          </TableCell>
+                          <TableCell>
+                            <span className={`inline-flex px-2 py-1 rounded-full text-xs font-medium ${pc.className}`}>{pc.label}</span>
+                          </TableCell>
+                          <TableCell className="text-right font-semibold">{formatCFA(order.total)}</TableCell>
+                          <TableCell className="text-muted-foreground text-sm">{new Date(order.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })}</TableCell>
+                          <TableCell><Button variant="ghost" size="icon"><Eye className="h-4 w-4" /></Button></TableCell>
+                        </>
+                      ) : (
+                        <>
+                          {v('order_number') && <TableCell className="font-mono font-medium">{order.order_number}</TableCell>}
+                          {v('client') && <TableCell className="font-medium">{order.client}</TableCell>}
+                          {v('client_type') && <TableCell><Badge variant="outline">{order.client_type === 'grossiste' ? 'Grossiste' : 'Boutique'}</Badge></TableCell>}
+                          {v('status') && <TableCell><span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium ${sc.className}`}><sc.icon className="h-3 w-3" />{sc.label}</span></TableCell>}
+                          {v('payment_status') && <TableCell><span className={`inline-flex px-2 py-1 rounded-full text-xs font-medium ${pc.className}`}>{pc.label}</span></TableCell>}
+                          {v('total') && <TableCell className="text-right font-semibold">{formatCFA(order.total)}</TableCell>}
+                          <TableCell className="text-muted-foreground text-sm">{new Date(order.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' })}</TableCell>
+                          {v('pays_id') && <TableCell><Badge variant="outline">{PAYS_LIST.find(p => p.id === order.pays_id)?.code || '—'}</Badge></TableCell>}
+                          <TableCell><Button variant="ghost" size="icon"><Eye className="h-4 w-4" /></Button></TableCell>
+                        </>
+                      )}
                     </TableRow>
                   );
                 })}
@@ -304,9 +577,96 @@ const Orders = () => {
                   </div>
                 </div>
                 {selectedOrder.notes && (<><Separator /><div><h4 className="font-semibold mb-1">Notes</h4><p className="text-sm text-muted-foreground">{selectedOrder.notes}</p></div></>)}
-                {selectedOrder.status === 'en_attente' && (
-                  <Button className="w-full gradient-primary" onClick={() => handleValidateOrder(selectedOrder)}>
-                    <CheckCircle className="mr-2 h-4 w-4" /> Valider la commande
+
+                {/* Statut paiement / livraison récap */}
+                <Separator />
+                <div className="grid grid-cols-2 gap-3 text-sm">
+                  <div className="rounded-md border p-3">
+                    <p className="text-xs text-muted-foreground mb-1">Paiement</p>
+                    <p className="font-semibold">
+                      {(paymentConfig[selectedOrder.payment_status] || paymentConfig.en_attente).label}
+                    </p>
+                    {selectedOrder.payment_method === 'mobile_money' && (
+                      <p className="text-xs text-muted-foreground mt-1">
+                        {MOBILE_MONEY_OPERATORS.find(o => o.value === selectedOrder.payment_operator)?.label || 'Mobile Money'}
+                        {selectedOrder.payment_reference ? ` — ${selectedOrder.payment_reference}` : ''}
+                      </p>
+                    )}
+                  </div>
+                  <div className="rounded-md border p-3">
+                    <p className="text-xs text-muted-foreground mb-1">Livraison</p>
+                    <p className="font-semibold">{(statusConfig[selectedOrder.status as OrderStatus] || statusConfig.en_attente).label}</p>
+                    {selectedOrder.delivery_confirmation_status && (
+                      <p className={`text-xs mt-1 ${selectedOrder.delivery_confirmation_status === 'litige' ? 'text-red-500' : 'text-emerald-600'}`}>
+                        Client : {selectedOrder.delivery_confirmation_status === 'conforme' ? 'Conforme' : 'Litige signalé'}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Validation chain recap */}
+                <div className="rounded-md border p-3 text-xs space-y-1">
+                  <p className="font-semibold text-sm mb-2">Chaîne de validation</p>
+                  <p className={selectedOrder.validation_do_at ? 'text-emerald-600' : 'text-muted-foreground'}>
+                    1. DO : {selectedOrder.validation_do_at ? `✓ ${selectedOrder.validation_do_by_name || ''} — ${new Date(selectedOrder.validation_do_at).toLocaleString('fr-FR')}` : 'en attente'}
+                  </p>
+                  <p className={selectedOrder.validation_ventes_at ? 'text-emerald-600' : 'text-muted-foreground'}>
+                    2. Resp. Ventes : {selectedOrder.validation_ventes_at ? `✓ ${selectedOrder.validation_ventes_by_name || ''} — ${new Date(selectedOrder.validation_ventes_at).toLocaleString('fr-FR')}` : 'en attente (après validation DO)'}
+                  </p>
+                </div>
+
+                {/* Action DO : 1ère validation */}
+                {isDO && selectedOrder.status === 'en_attente' && (
+                  <Button className="w-full gradient-primary" onClick={() => handleValidateAsDO(selectedOrder)}>
+                    <ShieldCheck className="mr-2 h-4 w-4" /> Valider (DO)
+                  </Button>
+                )}
+
+                {/* Action Resp. Ventes : 2e validation, après DO */}
+                {isRespVentes && selectedOrder.status === 'validee_do' && (
+                  <Button className="w-full gradient-primary" onClick={() => handleValidateAsVentes(selectedOrder)}>
+                    <CheckCircle className="mr-2 h-4 w-4" /> Valider (Ventes) — débloque le paiement
+                  </Button>
+                )}
+
+                {/* Action logistique : marquer expédiée (après validation Ventes, paiement requis pour pay-before-delivery) */}
+                {isLogistics && !isSelfOrderer && (
+                  (selectedOrder.status === 'en_preparation' && selectedOrder.payment_status === 'paye') ||
+                  (selectedOrder.status === 'validee_ventes')
+                ) && (
+                  <Button className="w-full gradient-primary" onClick={() => handleMarkShipped(selectedOrder)}>
+                    <Send className="mr-2 h-4 w-4" /> Marquer comme expédiée
+                  </Button>
+                )}
+
+                {/* Action client : payer (si paiement non encore soumis) */}
+                {((isPayBeforeDelivery && ['validee_ventes','en_preparation'].includes(selectedOrder.status))
+                  || (isDeliverBeforePay && selectedOrder.status === 'livree'))
+                  && selectedOrder.payment_status === 'en_attente' && (
+                  <Button className="w-full gradient-primary" onClick={() => {
+                    setPayOrder(selectedOrder);
+                    setPayOperator('orange'); setPayPhone(''); setPayRef('');
+                  }}>
+                    <CreditCard className="mr-2 h-4 w-4" /> Payer maintenant
+                  </Button>
+                )}
+
+                {/* Action comptable : valider paiement */}
+                {isComptable && selectedOrder.payment_status === 'en_attente_validation' && (
+                  <Button className="w-full gradient-primary" onClick={() => setValidatePay(selectedOrder)}>
+                    <ShieldCheck className="mr-2 h-4 w-4" /> Valider le paiement (lance la livraison)
+                  </Button>
+                )}
+
+                {/* Action client : confirmer livraison (les 4 profils self-orderer) */}
+                {isSelfOrderer
+                  && selectedOrder.status === 'en_livraison'
+                  && !selectedOrder.delivery_confirmation_status && (
+                  <Button className="w-full gradient-primary" onClick={() => {
+                    setConfirmOrder(selectedOrder);
+                    setConfirmStatus('conforme'); setConfirmNote(''); setConfirmPhoto(null);
+                  }}>
+                    <PackageCheck className="mr-2 h-4 w-4" /> Confirmer la réception
                   </Button>
                 )}
               </div>
@@ -314,6 +674,115 @@ const Orders = () => {
           )}
         </SheetContent>
       </Sheet>
+
+      {/* Pop-up paiement Mobile Money */}
+      <Dialog open={!!payOrder} onOpenChange={(o) => !o && setPayOrder(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2"><CreditCard className="h-5 w-5 text-primary" /> Paiement Mobile Money</DialogTitle>
+            <DialogDescription>
+              Commande {payOrder?.order_number} — Montant : <strong>{payOrder ? formatCFA(payOrder.total) : ''}</strong>.
+              Le comptable validera la transaction avant le déclenchement de la livraison.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 py-2">
+            <div className="space-y-2">
+              <Label>Opérateur</Label>
+              <Select value={payOperator} onValueChange={setPayOperator}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {MOBILE_MONEY_OPERATORS.map(op => <SelectItem key={op.value} value={op.value}>{op.label}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label>Numéro émetteur</Label>
+              <Input value={payPhone} onChange={e => setPayPhone(e.target.value)} placeholder="+225 07 00 00 00 00" maxLength={20} />
+            </div>
+            <div className="space-y-2">
+              <Label>Référence transaction</Label>
+              <Input value={payRef} onChange={e => setPayRef(e.target.value)} placeholder="Ex. MP260520.1234.A12345" maxLength={64} />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPayOrder(null)}>
+              {canDeferPayment ? 'Plus tard' : 'Annuler'}
+            </Button>
+            <Button className="gradient-primary" onClick={handleSubmitPayment} disabled={paySubmitting || !payPhone.trim() || !payRef.trim()}>
+              {paySubmitting ? 'Envoi…' : 'Soumettre le paiement'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Pop-up validation comptable */}
+      <Dialog open={!!validatePay} onOpenChange={(o) => !o && setValidatePay(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-primary" /> Valider le paiement</DialogTitle>
+            <DialogDescription>
+              Confirmez la réception du paiement pour la commande <strong>{validatePay?.order_number}</strong> ({validatePay ? formatCFA(validatePay.total) : ''}).
+              La livraison passera automatiquement en préparation.
+            </DialogDescription>
+          </DialogHeader>
+          {validatePay && (
+            <div className="space-y-2 rounded-md border p-3 text-sm">
+              <div className="flex justify-between"><span className="text-muted-foreground">Opérateur</span><span className="font-medium">{MOBILE_MONEY_OPERATORS.find(o => o.value === validatePay.payment_operator)?.label || '—'}</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Numéro</span><span className="font-mono">{validatePay.payment_phone || '—'}</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Référence</span><span className="font-mono">{validatePay.payment_reference || '—'}</span></div>
+              <div className="flex justify-between"><span className="text-muted-foreground">Soumis le</span><span>{validatePay.payment_submitted_at ? new Date(validatePay.payment_submitted_at).toLocaleString('fr-FR') : '—'}</span></div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setValidatePay(null)}>Annuler</Button>
+            <Button className="gradient-primary" onClick={() => validatePay && handleValidatePayment(validatePay)}>
+              <CheckCircle className="mr-2 h-4 w-4" /> Confirmer le paiement
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Pop-up confirmation livraison */}
+      <Dialog open={!!confirmOrder} onOpenChange={(o) => !o && setConfirmOrder(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2"><PackageCheck className="h-5 w-5 text-primary" /> Confirmer la livraison</DialogTitle>
+            <DialogDescription>
+              Commande {confirmOrder?.order_number}. Indiquez si la marchandise est conforme ou signalez un litige.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4 py-2">
+            <div className="grid grid-cols-2 gap-3">
+              <Button type="button" variant={confirmStatus === 'conforme' ? 'default' : 'outline'} className={confirmStatus === 'conforme' ? 'gradient-primary' : ''} onClick={() => setConfirmStatus('conforme')}>
+                <CheckCircle className="mr-2 h-4 w-4" /> Conforme
+              </Button>
+              <Button type="button" variant={confirmStatus === 'litige' ? 'destructive' : 'outline'} onClick={() => setConfirmStatus('litige')}>
+                <AlertOctagon className="mr-2 h-4 w-4" /> Litige
+              </Button>
+            </div>
+            <div className="space-y-2">
+              <Label>{confirmStatus === 'litige' ? 'Motif du litige *' : 'Commentaire (optionnel)'}</Label>
+              <Textarea value={confirmNote} onChange={e => setConfirmNote(e.target.value)} placeholder={confirmStatus === 'litige' ? 'Décrivez le problème : produit manquant, abîmé, etc.' : 'Tout commentaire pour notre équipe…'} maxLength={500} />
+            </div>
+            <div className="space-y-2">
+              <Label className="flex items-center gap-2"><Upload className="h-4 w-4" /> Photo justificative (optionnelle)</Label>
+              <Input type="file" accept="image/*" onChange={e => setConfirmPhoto(e.target.files?.[0] || null)} />
+              {confirmPhoto && <p className="text-xs text-muted-foreground">{confirmPhoto.name}</p>}
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmOrder(null)}>Annuler</Button>
+            <Button
+              className={confirmStatus === 'conforme' ? 'gradient-primary' : ''}
+              variant={confirmStatus === 'litige' ? 'destructive' : 'default'}
+              onClick={handleConfirmDelivery}
+              disabled={confirmSubmitting || (confirmStatus === 'litige' && !confirmNote.trim())}
+            >
+              {confirmSubmitting ? 'Envoi…' : 'Envoyer la confirmation'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

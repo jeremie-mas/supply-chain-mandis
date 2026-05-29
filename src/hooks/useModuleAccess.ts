@@ -37,6 +37,8 @@ export function useModuleAccess() {
 
   const hasModuleAccess = (moduleKey: string): boolean => {
     if (!user) return false;
+    // Admins & top management always have full access
+    if (['manager_general', 'directeur_operations', 'administrateur'].includes(user.role)) return true;
     const entry = moduleAccess.find(a => a.role === user.role && a.module_key === moduleKey);
     if (!entry) return false;
     return entry.is_enabled;

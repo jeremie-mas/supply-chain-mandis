@@ -113,6 +113,145 @@
   }
 }
 
+/* ═══════════════════════════════════════════════════
+   NEW WORLD TV — Brand Theme  (#1D44E8 deep blue)
+   Applied via [data-brand="nw"] on <html>
+   ═══════════════════════════════════════════════════ */
+[data-brand="nw"] {
+  --background: 229 40% 97%;
+  --foreground: 229 45% 10%;
+  --card: 0 0% 100%;
+  --card-foreground: 229 45% 10%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 229 45% 10%;
+  --primary: 229 82% 51%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 229 50% 88%;
+  --secondary-foreground: 229 82% 30%;
+  --muted: 229 25% 93%;
+  --muted-foreground: 229 20% 45%;
+  --accent: 229 82% 51%;
+  --accent-foreground: 0 0% 100%;
+  --destructive: 0 72% 51%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 229 25% 87%;
+  --input: 229 25% 87%;
+  --ring: 229 82% 51%;
+
+  --sidebar-background: 229 55% 12%;
+  --sidebar-foreground: 210 20% 92%;
+  --sidebar-primary: 229 82% 65%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 229 55% 20%;
+  --sidebar-accent-foreground: 210 20% 92%;
+  --sidebar-border: 229 55% 22%;
+  --sidebar-ring: 229 82% 65%;
+}
+
+[data-brand="nw"].dark {
+  --background: 229 50% 7%;
+  --foreground: 210 20% 93%;
+  --card: 229 50% 10%;
+  --card-foreground: 210 20% 93%;
+  --popover: 229 50% 10%;
+  --popover-foreground: 210 20% 93%;
+  --primary: 229 82% 62%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 229 50% 22%;
+  --secondary-foreground: 210 20% 92%;
+  --muted: 229 50% 15%;
+  --muted-foreground: 229 20% 58%;
+  --accent: 229 82% 62%;
+  --accent-foreground: 0 0% 100%;
+  --border: 229 50% 20%;
+  --input: 229 50% 20%;
+  --ring: 229 82% 62%;
+
+  --sidebar-background: 229 65% 6%;
+  --sidebar-foreground: 210 20% 90%;
+  --sidebar-primary: 229 82% 68%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 229 55% 14%;
+  --sidebar-accent-foreground: 210 20% 90%;
+  --sidebar-border: 229 55% 16%;
+  --sidebar-ring: 229 82% 68%;
+}
+
+/* ═══════════════════════════════════════════════════
+   MANDI'S @FRICA NETWORK — Brand Theme (#F07800 orange)
+   Applied via [data-brand="mandis"] on <html>
+   ═══════════════════════════════════════════════════ */
+[data-brand="mandis"] {
+  --background: 30 30% 97%;
+  --foreground: 25 40% 10%;
+  --card: 0 0% 100%;
+  --card-foreground: 25 40% 10%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 25 40% 10%;
+  --primary: 30 100% 47%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 120 55% 39%;
+  --secondary-foreground: 0 0% 100%;
+  --muted: 30 18% 93%;
+  --muted-foreground: 25 18% 45%;
+  --accent: 30 100% 47%;
+  --accent-foreground: 0 0% 100%;
+  --destructive: 0 72% 51%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 30 18% 87%;
+  --input: 30 18% 87%;
+  --ring: 30 100% 47%;
+
+  --sidebar-background: 240 4% 16%;
+  --sidebar-foreground: 30 10% 88%;
+  --sidebar-primary: 30 100% 55%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 240 3% 22%;
+  --sidebar-accent-foreground: 30 10% 88%;
+  --sidebar-border: 240 3% 26%;
+  --sidebar-ring: 30 100% 55%;
+}
+
+[data-brand="mandis"].dark {
+  --background: 25 45% 7%;
+  --foreground: 30 20% 93%;
+  --card: 25 45% 10%;
+  --card-foreground: 30 20% 93%;
+  --popover: 25 45% 10%;
+  --popover-foreground: 30 20% 93%;
+  --primary: 30 100% 55%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 120 55% 35%;
+  --secondary-foreground: 0 0% 100%;
+  --muted: 25 45% 15%;
+  --muted-foreground: 25 18% 58%;
+  --accent: 30 100% 55%;
+  --accent-foreground: 0 0% 100%;
+  --border: 25 45% 20%;
+  --input: 25 45% 20%;
+  --ring: 30 100% 55%;
+
+  --sidebar-background: 240 4% 16%;
+  --sidebar-foreground: 30 10% 88%;
+  --sidebar-primary: 30 100% 58%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 240 3% 22%;
+  --sidebar-accent-foreground: 30 10% 88%;
+  --sidebar-border: 240 3% 26%;
+  --sidebar-ring: 30 100% 58%;
+}
+
+/* ── Scrollbars ── */
+[data-brand="nw"] ::-webkit-scrollbar { width: 6px; height: 6px; }
+[data-brand="nw"] ::-webkit-scrollbar-track { background: hsl(229 55% 10%); }
+[data-brand="nw"] ::-webkit-scrollbar-thumb { background: hsl(229 82% 51% / 0.5); border-radius: 3px; }
+[data-brand="nw"] ::-webkit-scrollbar-thumb:hover { background: hsl(229 82% 51% / 0.8); }
+
+[data-brand="mandis"] ::-webkit-scrollbar { width: 6px; height: 6px; }
+[data-brand="mandis"] ::-webkit-scrollbar-track { background: #27272A; }
+[data-brand="mandis"] ::-webkit-scrollbar-thumb { background: #A6A09B; border-radius: 3px; }
+[data-brand="mandis"] ::-webkit-scrollbar-thumb:hover { background: #C4BEB9; }
+
 @layer utilities {
   .glass-effect {
     @apply bg-card/80 backdrop-blur-md border border-border/50;

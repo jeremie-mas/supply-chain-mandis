@@ -15,6 +15,8 @@ import {
 import { format, subMonths, subDays, startOfMonth } from 'date-fns';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { fr } from 'date-fns/locale';
+import AnomalyRecommendations from '@/components/AnomalyRecommendations';
+import { PAYS_LIST } from '@/types/auth';
 
 const formatCFA = (amount: number) => `${amount.toLocaleString()} F CFA`;
 
@@ -35,6 +37,8 @@ const Dashboard = () => {
   const roleConfig = user ? ROLES_CONFIG[user.role] : null;
   const { isColumnVisible: v } = useViewSettings('dashboard');
 
+  const isSelfOrderer = !!user && ['client_grossiste', 'point_de_vente', 'commercial_terrain', 'boutique'].includes(user.role);
+
   const [period, setPeriod] = useState<string>('6m');
   const [stats, setStats] = useState({ orders: 0, products: 0, lowStock: 0, revenue: 0, deliveries: 0, pendingPayments: 0 });
   const [ordersByStatus, setOrdersByStatus] = useState<{ name: string; value: number }[]>([]);
@@ -46,6 +50,9 @@ const Dashboard = () => {
   const [stockByCategory, setStockByCategory] = useState<{ category: string; quantite: number; valeur: number }[]>([]);
 
   const paysFilter = selectedPaysId !== 'all' ? selectedPaysId : null;
+  const paysNom = paysFilter ? (PAYS_LIST.find(p => p.id === paysFilter)?.nom || '') : '';
+  const scopeLabel = isSelfOrderer ? '' : (paysFilter ? paysNom : 'tous les pays');
+  const titleSuffix = scopeLabel ? ` — ${scopeLabel}` : '';
 
   const getPeriodStart = () => {
     const now = new Date();
@@ -72,16 +79,18 @@ const Dashboard = () => {
 
   useEffect(() => {
     const fetchData = async () => {
+      if (!user) return;
       const periodStart = getPeriodStart().toISOString();
 
       // Orders filtered by period
       let ordersQuery = supabase.from('orders').select('*').gte('created_at', periodStart);
       if (paysFilter) ordersQuery = ordersQuery.eq('pays_id', paysFilter);
+      if (isSelfOrderer) ordersQuery = ordersQuery.eq('created_by', user.id);
       const { data: ordersData } = await ordersQuery;
       const orders = ordersData || [];
 
       // Stats
-      const activeOrders = orders.filter(o => ['en_attente', 'en_cours', 'validee'].includes(o.status)).length;
+      const activeOrders = orders.filter(o => ['en_attente','validee_do','validee_ventes','en_preparation','en_livraison'].includes(o.status)).length;
       const revenue = orders.reduce((sum, o) => sum + (o.total || 0), 0);
       const deliveredCount = orders.filter(o => o.status === 'livree').length;
       const pendingPayments = orders.filter(o => o.payment_status !== 'paye').length;
@@ -136,10 +145,13 @@ const Dashboard = () => {
       setSalesByCountry(Object.entries(salesMap).map(([k, val]) => ({ pays: countryMap[k] || k, total: val })));
 
       // Stock data
-      let stockQuery = supabase.from('stock').select('*, products(name, category, prix_vente)');
-      if (paysFilter) stockQuery = stockQuery.eq('pays_id', paysFilter);
-      const { data: stockData } = await stockQuery;
-      const stockItems = stockData || [];
+      let stockItems: any[] = [];
+      if (!isSelfOrderer) {
+        let stockQuery = supabase.from('stock').select('*, products(name, category, prix_vente)');
+        if (paysFilter) stockQuery = stockQuery.eq('pays_id', paysFilter);
+        const { data: stockData } = await stockQuery;
+        stockItems = stockData || [];
+      }
 
       const alerts = stockItems
         .filter((s: any) => s.quantite <= s.seuil_min)
@@ -162,9 +174,13 @@ const Dashboard = () => {
       setStockByCategory(Object.entries(catMap).map(([category, val]) => ({ category, ...val })));
 
       // Products count
-      let productsQuery = supabase.from('products').select('id', { count: 'exact', head: true });
-      if (paysFilter) productsQuery = productsQuery.eq('pays_id', paysFilter);
-      const { count: productsCount } = await productsQuery;
+      let productsCount: number | null = 0;
+      if (!isSelfOrderer) {
+        let productsQuery = supabase.from('products').select('id', { count: 'exact', head: true });
+        if (paysFilter) productsQuery = productsQuery.eq('pays_id', paysFilter);
+        const { count } = await productsQuery;
+        productsCount = count;
+      }
 
       setStats({
         orders: activeOrders,
@@ -177,9 +193,9 @@ const Dashboard = () => {
     };
 
     fetchData();
-  }, [paysFilter, period]);
+  }, [paysFilter, period, user?.id, isSelfOrderer]);
 
-  const allStatCards = [
+  const allStatCardsDefault = [
     { key: 'total_commandes', title: 'Commandes actives', value: stats.orders.toString(), icon: ShoppingCart, color: 'text-blue-500', bgColor: 'bg-blue-500/10' },
     { key: 'total_produits', title: 'Produits', value: stats.products.toString(), icon: Package, color: 'text-emerald-500', bgColor: 'bg-emerald-500/10' },
     { key: 'alertes_stock', title: 'Alertes stock', value: stats.lowStock.toString(), icon: AlertTriangle, color: 'text-amber-500', bgColor: 'bg-amber-500/10' },
@@ -188,13 +204,22 @@ const Dashboard = () => {
     { key: 'paiements_en_attente', title: 'Paiements en attente', value: stats.pendingPayments.toString(), icon: Clock, color: 'text-orange-500', bgColor: 'bg-orange-500/10' },
   ];
 
-  const statCards = allStatCards.filter(c => v(c.key));
+  const allStatCardsSelf = [
+    { key: 'total_commandes', title: 'Mes commandes', value: stats.orders.toString(), icon: ShoppingCart, color: 'text-blue-500', bgColor: 'bg-blue-500/10' },
+    { key: 'chiffre_affaires', title: 'Total dépensé', value: formatCFA(stats.revenue), icon: DollarSign, color: 'text-purple-500', bgColor: 'bg-purple-500/10' },
+    { key: 'paiements_en_attente', title: 'Paiements en attente', value: stats.pendingPayments.toString(), icon: Clock, color: 'text-orange-500', bgColor: 'bg-orange-500/10' },
+    { key: 'total_livraisons', title: 'Livraisons reçues', value: stats.deliveries.toString(), icon: Truck, color: 'text-teal-500', bgColor: 'bg-teal-500/10' },
+  ];
+
+  const statCards = (isSelfOrderer ? allStatCardsSelf : allStatCardsDefault).filter(c => v(c.key));
 
   const getStatusBadge = (status: string) => {
     switch (status) {
       case 'en_cours': return <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-700"><Clock className="h-3 w-3" /> En cours</span>;
       case 'livree': return <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-emerald-100 text-emerald-700"><CheckCircle className="h-3 w-3" /> Livrée</span>;
       case 'validee': return <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-teal-100 text-teal-700"><CheckCircle className="h-3 w-3" /> Validée</span>;
+      case 'validee_do': return <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-indigo-100 text-indigo-700"><CheckCircle className="h-3 w-3" /> Validée DO</span>;
+      case 'validee_ventes': return <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-700"><CheckCircle className="h-3 w-3" /> Validée Ventes</span>;
       case 'en_attente': return <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-700"><AlertTriangle className="h-3 w-3" /> En attente</span>;
       case 'annulee': return <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-red-100 text-red-700">Annulée</span>;
       default: return null;
@@ -259,7 +284,7 @@ const Dashboard = () => {
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
                 <TrendingUp className="h-5 w-5 text-primary" />
-                Tendance des ventes
+                Tendance des ventes{titleSuffix}
               </CardTitle>
               <CardDescription>Évolution du CA — {periodLabel}</CardDescription>
             </CardHeader>
@@ -283,14 +308,14 @@ const Dashboard = () => {
           </Card>
         )}
 
-        {v('chiffre_affaires') && (
+        {v('chiffre_affaires') && !isSelfOrderer && (
           <Card className="border border-border/50">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
                 <BarChart3 className="h-5 w-5 text-primary" />
-                Ventes par pays
+                {paysFilter ? `Ventes ${paysNom}` : 'Ventes par pays'}
               </CardTitle>
-              <CardDescription>Chiffre d'affaires par pays</CardDescription>
+              <CardDescription>{paysFilter ? `Chiffre d'affaires — ${paysNom}` : "Chiffre d'affaires par pays"}</CardDescription>
             </CardHeader>
             <CardContent>
               <ResponsiveContainer width="100%" height={260}>
@@ -318,7 +343,7 @@ const Dashboard = () => {
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
                 <ShoppingCart className="h-5 w-5 text-primary" />
-                Commandes par statut
+                Commandes par statut{titleSuffix}
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -352,7 +377,7 @@ const Dashboard = () => {
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
                 <Truck className="h-5 w-5 text-teal-500" />
-                Livraisons par statut
+                Livraisons par statut{titleSuffix}
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -381,12 +406,12 @@ const Dashboard = () => {
           </Card>
         )}
 
-        {v('stock_value') && (
+        {v('stock_value') && !isSelfOrderer && (
           <Card className="border border-border/50">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
                 <Package className="h-5 w-5 text-emerald-500" />
-                Stock par catégorie
+                Stock par catégorie{titleSuffix}
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -418,7 +443,7 @@ const Dashboard = () => {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <BarChart3 className="h-5 w-5 text-primary" />
-              Volume de commandes mensuel
+                Volume de commandes mensuel{titleSuffix}
             </CardTitle>
             <CardDescription>Nombre de commandes — {periodLabel}</CardDescription>
           </CardHeader>
@@ -437,13 +462,15 @@ const Dashboard = () => {
       )}
 
       {/* Row 4: Stock Alerts + Recent Orders */}
+      {!isSelfOrderer && <AnomalyRecommendations />}
+
       <div className="grid gap-6 lg:grid-cols-2">
-        {v('stock_value') && (
+        {v('stock_value') && !isSelfOrderer && (
           <Card className="border border-border/50">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
                 <AlertTriangle className="h-5 w-5 text-amber-500" />
-                Alertes de stock critique
+                Alertes de stock critique{titleSuffix}
               </CardTitle>
               <CardDescription>{stockAlerts.length} produit(s) en dessous du seuil</CardDescription>
             </CardHeader>
@@ -479,7 +506,7 @@ const Dashboard = () => {
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-base">
                 <ShoppingCart className="h-5 w-5 text-primary" />
-                Commandes récentes
+                Commandes récentes{titleSuffix}
               </CardTitle>
               <CardDescription>Les 5 dernières commandes</CardDescription>
             </CardHeader>

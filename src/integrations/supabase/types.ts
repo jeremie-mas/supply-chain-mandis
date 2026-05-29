@@ -10,10 +10,121 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.1"
+    PostgrestVersion: "14.5"
   }
   public: {
     Tables: {
+      activity_logs: {
+        Row: {
+          action: string
+          created_at: string
+          details: Json | null
+          entity_id: string | null
+          entity_label: string | null
+          id: string
+          module: string
+          pays_id: string | null
+          user_id: string | null
+          user_name: string | null
+          user_role: string | null
+        }
+        Insert: {
+          action: string
+          created_at?: string
+          details?: Json | null
+          entity_id?: string | null
+          entity_label?: string | null
+          id?: string
+          module: string
+          pays_id?: string | null
+          user_id?: string | null
+          user_name?: string | null
+          user_role?: string | null
+        }
+        Update: {
+          action?: string
+          created_at?: string
+          details?: Json | null
+          entity_id?: string | null
+          entity_label?: string | null
+          id?: string
+          module?: string
+          pays_id?: string | null
+          user_id?: string | null
+          user_name?: string | null
+          user_role?: string | null
+        }
+        Relationships: []
+      }
+      client_product_access: {
+        Row: {
+          created_at: string
+          id: string
+          is_allowed: boolean
+          monthly_quota: number | null
+          product_id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          is_allowed?: boolean
+          monthly_quota?: number | null
+          product_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          is_allowed?: boolean
+          monthly_quota?: number | null
+          product_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      commercial_zones: {
+        Row: {
+          canton: string | null
+          commune: string | null
+          created_at: string
+          created_by: string | null
+          id: string
+          pays_id: string
+          prefecture: string | null
+          region: string
+          scope_level: string
+          user_id: string
+        }
+        Insert: {
+          canton?: string | null
+          commune?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          pays_id?: string
+          prefecture?: string | null
+          region: string
+          scope_level: string
+          user_id: string
+        }
+        Update: {
+          canton?: string | null
+          commune?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          pays_id?: string
+          prefecture?: string | null
+          region?: string
+          scope_level?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       documents: {
         Row: {
           category: string
@@ -53,6 +164,45 @@ export type Database = {
           updated_at?: string
           uploaded_by?: string | null
           uploaded_by_name?: string | null
+        }
+        Relationships: []
+      }
+      localities: {
+        Row: {
+          canton: string
+          cat_type: string | null
+          commune: string | null
+          created_at: string
+          id: string
+          localite: string
+          pays_id: string
+          prefecture: string
+          region: string
+          type: string | null
+        }
+        Insert: {
+          canton: string
+          cat_type?: string | null
+          commune?: string | null
+          created_at?: string
+          id?: string
+          localite: string
+          pays_id?: string
+          prefecture: string
+          region: string
+          type?: string | null
+        }
+        Update: {
+          canton?: string
+          cat_type?: string | null
+          commune?: string | null
+          created_at?: string
+          id?: string
+          localite?: string
+          pays_id?: string
+          prefecture?: string
+          region?: string
+          type?: string | null
         }
         Relationships: []
       }
@@ -166,43 +316,112 @@ export type Database = {
           client: string
           client_type: string
           created_at: string
+          created_by: string | null
+          delivery_confirmation_note: string | null
+          delivery_confirmation_status: string | null
+          delivery_confirmed_at: string | null
           delivery_date: string | null
+          delivery_photo_url: string | null
           id: string
+          locality_canton: string | null
+          locality_commune: string | null
+          locality_name: string | null
+          locality_prefecture: string | null
+          locality_region: string | null
           notes: string | null
           order_number: string
+          payment_method: string | null
+          payment_operator: string | null
+          payment_phone: string | null
+          payment_reference: string | null
           payment_status: string
+          payment_submitted_at: string | null
+          payment_validated_at: string | null
+          payment_validated_by: string | null
           pays_id: string
           status: string
           total: number
           updated_at: string
+          validation_do_at: string | null
+          validation_do_by: string | null
+          validation_do_by_name: string | null
+          validation_ventes_at: string | null
+          validation_ventes_by: string | null
+          validation_ventes_by_name: string | null
         }
         Insert: {
           client: string
           client_type: string
           created_at?: string
+          created_by?: string | null
+          delivery_confirmation_note?: string | null
+          delivery_confirmation_status?: string | null
+          delivery_confirmed_at?: string | null
           delivery_date?: string | null
+          delivery_photo_url?: string | null
           id?: string
+          locality_canton?: string | null
+          locality_commune?: string | null
+          locality_name?: string | null
+          locality_prefecture?: string | null
+          locality_region?: string | null
           notes?: string | null
           order_number: string
+          payment_method?: string | null
+          payment_operator?: string | null
+          payment_phone?: string | null
+          payment_reference?: string | null
           payment_status?: string
+          payment_submitted_at?: string | null
+          payment_validated_at?: string | null
+          payment_validated_by?: string | null
           pays_id: string
           status?: string
           total?: number
           updated_at?: string
+          validation_do_at?: string | null
+          validation_do_by?: string | null
+          validation_do_by_name?: string | null
+          validation_ventes_at?: string | null
+          validation_ventes_by?: string | null
+          validation_ventes_by_name?: string | null
         }
         Update: {
           client?: string
           client_type?: string
           created_at?: string
+          created_by?: string | null
+          delivery_confirmation_note?: string | null
+          delivery_confirmation_status?: string | null
+          delivery_confirmed_at?: string | null
           delivery_date?: string | null
+          delivery_photo_url?: string | null
           id?: string
+          locality_canton?: string | null
+          locality_commune?: string | null
+          locality_name?: string | null
+          locality_prefecture?: string | null
+          locality_region?: string | null
           notes?: string | null
           order_number?: string
+          payment_method?: string | null
+          payment_operator?: string | null
+          payment_phone?: string | null
+          payment_reference?: string | null
           payment_status?: string
+          payment_submitted_at?: string | null
+          payment_validated_at?: string | null
+          payment_validated_by?: string | null
           pays_id?: string
           status?: string
           total?: number
           updated_at?: string
+          validation_do_at?: string | null
+          validation_do_by?: string | null
+          validation_do_by_name?: string | null
+          validation_ventes_at?: string | null
+          validation_ventes_by?: string | null
+          validation_ventes_by_name?: string | null
         }
         Relationships: [
           {
@@ -437,6 +656,99 @@ export type Database = {
           },
         ]
       }
+      subscriptions: {
+        Row: {
+          client_name: string
+          created_at: string
+          created_by: string | null
+          created_by_name: string | null
+          created_by_role: string | null
+          data: Json
+          decoder_number: string | null
+          duration: string | null
+          formula: string | null
+          id: string
+          kind: string
+          locality_canton: string | null
+          locality_commune: string | null
+          locality_name: string | null
+          locality_prefecture: string | null
+          locality_region: string | null
+          pays_id: string
+          photo_url: string | null
+          refusal_reason: string | null
+          status: string
+          sub_type: string | null
+          updated_at: string
+          validation_do_at: string | null
+          validation_do_by: string | null
+          validation_do_by_name: string | null
+          validation_ventes_at: string | null
+          validation_ventes_by: string | null
+          validation_ventes_by_name: string | null
+        }
+        Insert: {
+          client_name: string
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          created_by_role?: string | null
+          data?: Json
+          decoder_number?: string | null
+          duration?: string | null
+          formula?: string | null
+          id?: string
+          kind: string
+          locality_canton?: string | null
+          locality_commune?: string | null
+          locality_name?: string | null
+          locality_prefecture?: string | null
+          locality_region?: string | null
+          pays_id: string
+          photo_url?: string | null
+          refusal_reason?: string | null
+          status?: string
+          sub_type?: string | null
+          updated_at?: string
+          validation_do_at?: string | null
+          validation_do_by?: string | null
+          validation_do_by_name?: string | null
+          validation_ventes_at?: string | null
+          validation_ventes_by?: string | null
+          validation_ventes_by_name?: string | null
+        }
+        Update: {
+          client_name?: string
+          created_at?: string
+          created_by?: string | null
+          created_by_name?: string | null
+          created_by_role?: string | null
+          data?: Json
+          decoder_number?: string | null
+          duration?: string | null
+          formula?: string | null
+          id?: string
+          kind?: string
+          locality_canton?: string | null
+          locality_commune?: string | null
+          locality_name?: string | null
+          locality_prefecture?: string | null
+          locality_region?: string | null
+          pays_id?: string
+          photo_url?: string | null
+          refusal_reason?: string | null
+          status?: string
+          sub_type?: string | null
+          updated_at?: string
+          validation_do_at?: string | null
+          validation_do_by?: string | null
+          validation_do_by_name?: string | null
+          validation_ventes_at?: string | null
+          validation_ventes_by?: string | null
+          validation_ventes_by_name?: string | null
+        }
+        Relationships: []
+      }
       user_roles: {
         Row: {
           id: string
@@ -490,6 +802,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      check_client_order_allowed: { Args: { _items: Json }; Returns: Json }
       get_user_profile: {
         Args: { _user_id: string }
         Returns: {
@@ -508,6 +821,17 @@ export type Database = {
         }
         Returns: boolean
       }
+      log_activity: {
+        Args: {
+          _action: string
+          _details: Json
+          _entity_id: string
+          _entity_label: string
+          _module: string
+          _pays_id: string
+        }
+        Returns: undefined
+      }
     }
     Enums: {
       app_role:
@@ -520,6 +844,10 @@ export type Database = {
         | "vendeur"
         | "client_grossiste"
         | "client_direct"
+        | "administrateur"
+        | "point_de_vente"
+        | "commercial_terrain"
+        | "boutique"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -657,6 +985,10 @@ export const Constants = {
         "vendeur",
         "client_grossiste",
         "client_direct",
+        "administrateur",
+        "point_de_vente",
+        "commercial_terrain",
+        "boutique",
       ],
     },
   },

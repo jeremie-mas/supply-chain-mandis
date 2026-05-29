@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,6 +25,9 @@ import {
 import { useViewSettings } from '@/hooks/useModuleAccess';
 import { exportPDF } from '@/lib/export-utils';
 import { useToast } from '@/hooks/use-toast';
+import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
+import { PAY_BEFORE_DELIVERY_ROLES, DELIVER_BEFORE_PAY_ROLES, CAN_DEFER_PAYMENT_ROLES } from '@/lib/orderFlow';
 
 const formatCFA = (amount: number) => `${amount.toLocaleString()} F CFA`;
 
@@ -44,18 +47,52 @@ interface Payment {
   reference?: string;
   bordereau?: string;
   notes?: string;
+  operator?: string;
+  phone?: string;
+  submittedAt?: string;
 }
 
-const mockPayments: Payment[] = [
-  { id: 'PAY-001', orderId: 'CMD-001', client: 'Entreprise ABC', amount: 2175000, method: 'virement', status: 'valide', date: '15 Fév 2026', validatedBy: 'Marie Comptable', validatedAt: '15 Fév 2026 14:30', reference: 'VIR-2026-0215-001', bordereau: 'BRD-001' },
-  { id: 'PAY-002', orderId: 'CMD-002', client: 'Boutique Centre', amount: 455000, method: 'mobile_money', status: 'valide', date: '14 Fév 2026', validatedBy: 'Marie Comptable', validatedAt: '14 Fév 2026 10:15', reference: 'MM-2026-0214-003', bordereau: 'BRD-002' },
-  { id: 'PAY-003', orderId: 'CMD-003', client: 'Société XYZ', amount: 3168750, method: 'virement', status: 'en_attente', date: '14 Fév 2026', reference: 'VIR-2026-0214-007' },
-  { id: 'PAY-004', orderId: 'CMD-004', client: 'Distribution Pro', amount: 390000, method: 'cheque', status: 'en_attente', date: '13 Fév 2026', reference: 'CHQ-445566', notes: 'Paiement partiel – solde restant 390 000 F CFA' },
-  { id: 'PAY-005', orderId: 'CMD-005', client: 'Boutique Nord', amount: 390000, method: 'especes', status: 'valide', date: '12 Fév 2026', validatedBy: 'Marie Comptable', validatedAt: '12 Fév 2026 16:00', bordereau: 'BRD-003' },
-  { id: 'PAY-006', orderId: 'CMD-006', client: 'Commerce 123', amount: 812500, method: 'virement', status: 'rembourse', date: '11 Fév 2026', validatedBy: 'Marie Comptable', validatedAt: '12 Fév 2026 09:00', reference: 'VIR-2026-0211-002', notes: 'Remboursé suite à annulation commande' },
-  { id: 'PAY-007', orderId: 'CMD-007', client: 'Retail Plus', amount: 828750, method: 'cheque', status: 'rejete', date: '10 Fév 2026', reference: 'CHQ-112233', notes: 'Chèque sans provision' },
-  { id: 'PAY-008', orderId: 'CMD-003', client: 'Société XYZ', amount: 1300000, method: 'mobile_money', status: 'en_attente', date: '15 Fév 2026', reference: 'MM-2026-0215-009', notes: 'Acompte sur commande CMD-003' },
-];
+const fmtDate = (iso?: string | null) => {
+  if (!iso) return '';
+  try { return new Date(iso).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' }); }
+  catch { return ''; }
+};
+const fmtDateTime = (iso?: string | null) => {
+  if (!iso) return '';
+  try { return new Date(iso).toLocaleString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }); }
+  catch { return ''; }
+};
+
+const mapMethod = (m?: string | null): PaymentMethod => {
+  if (m === 'virement' || m === 'cheque' || m === 'especes' || m === 'mobile_money') return m;
+  return 'mobile_money';
+};
+
+const mapStatus = (s?: string | null): PaymentStatus => {
+  if (s === 'paye') return 'valide';
+  if (s === 'refuse' || s === 'rejete') return 'rejete';
+  if (s === 'rembourse') return 'rembourse';
+  return 'en_attente';
+};
+
+type OrderRow = {
+  id: string;
+  order_number: string;
+  client: string;
+  total: number;
+  pays_id: string;
+  status: string | null;
+  payment_status: string | null;
+  payment_method: string | null;
+  payment_operator: string | null;
+  payment_phone: string | null;
+  payment_reference: string | null;
+  payment_submitted_at: string | null;
+  payment_validated_at: string | null;
+  payment_validated_by: string | null;
+  notes: string | null;
+  created_at: string;
+};
 
 const statusConfig: Record<PaymentStatus, { label: string; icon: React.ElementType; className: string }> = {
   en_attente: { label: 'En attente', icon: Clock, className: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400' },
@@ -89,13 +126,149 @@ const mockBordereaux: Bordereau[] = [
 const Payments = () => {
   const { isColumnVisible: v } = useViewSettings('payments');
   const { toast } = useToast();
+  const { user, selectedPaysId, canAccessAllCountries } = useAuth();
+  const isSelfOrderer = !!user && ['client_grossiste', 'point_de_vente', 'commercial_terrain', 'boutique'].includes(user.role);
+  const isPayBeforeDelivery = !!user && PAY_BEFORE_DELIVERY_ROLES.includes(user.role as any);
+  const isDeliverBeforePay = !!user && DELIVER_BEFORE_PAY_ROLES.includes(user.role as any);
+  const canDeferPayment = !!user && CAN_DEFER_PAYMENT_ROLES.includes(user.role as any);
+
+  // Payment submission (for field users)
+  const [payOrder, setPayOrder] = useState<OrderRow | null>(null);
+  const [payOperator, setPayOperator] = useState('orange');
+  const [payPhone, setPayPhone] = useState('');
+  const [payRef, setPayRef] = useState('');
+  const [paySubmitting, setPaySubmitting] = useState(false);
+
+  const MOBILE_MONEY_OPERATORS = [
+    { value: 'orange', label: 'Orange Money' },
+    { value: 'mtn', label: 'MTN MoMo' },
+    { value: 'moov', label: 'Moov Money' },
+    { value: 'wave', label: 'Wave' },
+  ];
+
+  const handleSubmitPayment = async () => {
+    if (!payOrder || !payPhone.trim() || !payRef.trim()) return;
+    setPaySubmitting(true);
+    const { error } = await supabase.from('orders').update({
+      payment_method: 'mobile_money',
+      payment_operator: payOperator,
+      payment_phone: payPhone.trim(),
+      payment_reference: payRef.trim(),
+      payment_submitted_at: new Date().toISOString(),
+      payment_status: 'en_attente_validation',
+    }).eq('id', payOrder.id);
+    setPaySubmitting(false);
+    if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
+    toast({ title: 'Paiement soumis', description: 'Le comptable a été notifié pour validation.' });
+    setPayOrder(null);
+    loadOrders();
+  };
+
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [selectedPayment, setSelectedPayment] = useState<Payment | null>(null);
   const [validateDialog, setValidateDialog] = useState<Payment | null>(null);
+  const [validateRef, setValidateRef] = useState('');
+  const [validateNote, setValidateNote] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [orders, setOrders] = useState<OrderRow[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const loadOrders = async () => {
+    setLoading(true);
+    let q = supabase
+      .from('orders')
+      .select('id, order_number, client, total, pays_id, status, payment_status, payment_method, payment_operator, payment_phone, payment_reference, payment_submitted_at, payment_validated_at, payment_validated_by, notes, created_at')
+      .order('payment_submitted_at', { ascending: false, nullsFirst: false })
+      .order('created_at', { ascending: false });
+    if (!canAccessAllCountries && user?.paysId) q = q.eq('pays_id', user.paysId);
+    else if (selectedPaysId && selectedPaysId !== 'all') q = q.eq('pays_id', selectedPaysId);
+    if (isSelfOrderer && user) q = q.eq('created_by', user.id);
+    const { data, error } = await q;
+    if (error) toast({ title: 'Erreur de chargement', description: error.message, variant: 'destructive' });
+    setOrders((data as OrderRow[]) || []);
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    loadOrders();
+    const channel = supabase
+      .channel('payments-orders')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => loadOrders())
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.paysId, user?.id, selectedPaysId, canAccessAllCountries, isSelfOrderer]);
+
+  const payments: Payment[] = useMemo(() => orders
+    .filter(o => o.payment_method || o.payment_status === 'paye' || o.payment_status === 'en_attente_validation' || o.payment_status === 'refuse' || o.payment_status === 'rembourse')
+    .map(o => ({
+      id: o.order_number,
+      orderId: o.order_number,
+      client: o.client,
+      amount: o.total,
+      method: mapMethod(o.payment_method),
+      status: mapStatus(o.payment_status),
+      date: fmtDate(o.payment_submitted_at || o.created_at),
+      validatedBy: o.payment_validated_by || undefined,
+      validatedAt: o.payment_validated_at ? fmtDateTime(o.payment_validated_at) : undefined,
+      reference: o.payment_reference || undefined,
+      notes: o.notes || undefined,
+      operator: o.payment_operator || undefined,
+      phone: o.payment_phone || undefined,
+      submittedAt: o.payment_submitted_at ? fmtDateTime(o.payment_submitted_at) : undefined,
+    })), [orders]);
+
+  const openValidate = (p: Payment) => {
+    setValidateDialog(p);
+    setValidateRef(p.reference || '');
+    setValidateNote('');
+  };
+
+  const handleValidate = async () => {
+    if (!validateDialog) return;
+    setSubmitting(true);
+    const order = orders.find(o => o.order_number === validateDialog.id);
+    if (!order) { setSubmitting(false); return; }
+    const validator = user ? `${user.firstName} ${user.lastName}`.trim() || user.email : 'Comptable';
+    const { error } = await supabase
+      .from('orders')
+      .update({
+        payment_status: 'paye',
+        payment_reference: validateRef || order.payment_reference,
+        payment_validated_at: new Date().toISOString(),
+        payment_validated_by: validator,
+        notes: validateNote ? [order.notes, `Validation: ${validateNote}`].filter(Boolean).join('\n') : order.notes,
+      })
+      .eq('id', order.id);
+    setSubmitting(false);
+    if (error) {
+      toast({ title: 'Validation impossible', description: error.message, variant: 'destructive' });
+      return;
+    }
+    toast({ title: 'Paiement validé', description: `Commande ${order.order_number} marquée comme payée.` });
+    setValidateDialog(null);
+    loadOrders();
+  };
+
+  const handleReject = async (p: Payment) => {
+    const order = orders.find(o => o.order_number === p.id);
+    if (!order) return;
+    const { error } = await supabase
+      .from('orders')
+      .update({ payment_status: 'refuse' })
+      .eq('id', order.id);
+    if (error) {
+      toast({ title: 'Rejet impossible', description: error.message, variant: 'destructive' });
+      return;
+    }
+    toast({ title: 'Paiement rejeté', description: `Commande ${order.order_number}.` });
+    setSelectedPayment(null);
+    loadOrders();
+  };
 
   const handleDownloadBordereau = (brd: Bordereau) => {
-    const brdPayments = mockPayments.filter(p => brd.payments.includes(p.id));
+    const brdPayments = payments.filter(p => brd.payments.includes(p.id));
     const columns = [
       { header: 'N° Paiement', key: 'id' },
       { header: 'Commande', key: 'orderId' },
@@ -127,18 +300,175 @@ const Payments = () => {
     if (brd) handleDownloadBordereau(brd);
   };
 
-  const filteredPayments = mockPayments.filter(p => {
+  const filteredPayments = payments.filter(p => {
     const matchSearch = p.id.toLowerCase().includes(search.toLowerCase()) || p.client.toLowerCase().includes(search.toLowerCase()) || p.orderId.toLowerCase().includes(search.toLowerCase());
     const matchStatus = statusFilter === 'all' || p.status === statusFilter;
     return matchSearch && matchStatus;
   });
 
   const stats = {
-    total: mockPayments.reduce((s, p) => s + p.amount, 0),
-    valides: mockPayments.filter(p => p.status === 'valide').reduce((s, p) => s + p.amount, 0),
-    enAttente: mockPayments.filter(p => p.status === 'en_attente').reduce((s, p) => s + p.amount, 0),
-    rejetes: mockPayments.filter(p => p.status === 'rejete').length,
+    total: payments.reduce((s, p) => s + p.amount, 0),
+    valides: payments.filter(p => p.status === 'valide').reduce((s, p) => s + p.amount, 0),
+    enAttente: payments.filter(p => p.status === 'en_attente').reduce((s, p) => s + p.amount, 0),
+    rejetes: payments.filter(p => p.status === 'rejete').length,
   };
+
+  // ── Vue terrain : payer ses commandes ──────────────────────────────────────
+  if (isSelfOrderer) {
+    const ordersToPayNow = orders.filter(o => {
+      const needsPayment = o.payment_status === 'en_attente' || o.payment_status === null;
+      if (isPayBeforeDelivery) return needsPayment && ['validee_ventes', 'en_preparation'].includes(o.status || '');
+      if (isDeliverBeforePay) return needsPayment && o.status === 'livree';
+      return false;
+    });
+    const ordersInValidation = orders.filter(o => o.payment_status === 'en_attente_validation');
+    const ordersPaid = orders.filter(o => o.payment_status === 'paye');
+
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">Mes Paiements</h1>
+          <p className="text-muted-foreground">
+            {isPayBeforeDelivery ? 'Payez vos commandes validées pour déclencher la livraison' : 'Réglez vos commandes reçues'}
+          </p>
+        </div>
+
+        {/* KPIs */}
+        <div className="grid grid-cols-3 gap-4">
+          <Card><CardContent className="p-4 flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-amber-500/10"><Clock className="h-5 w-5 text-amber-500" /></div>
+            <div><p className="text-xl font-bold">{ordersToPayNow.length}</p><p className="text-xs text-muted-foreground">À payer</p></div>
+          </CardContent></Card>
+          <Card><CardContent className="p-4 flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-blue-500/10"><CreditCard className="h-5 w-5 text-blue-500" /></div>
+            <div><p className="text-xl font-bold">{ordersInValidation.length}</p><p className="text-xs text-muted-foreground">En validation</p></div>
+          </CardContent></Card>
+          <Card><CardContent className="p-4 flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-emerald-500/10"><CheckCircle className="h-5 w-5 text-emerald-500" /></div>
+            <div><p className="text-xl font-bold">{ordersPaid.length}</p><p className="text-xs text-muted-foreground">Payées</p></div>
+          </CardContent></Card>
+        </div>
+
+        {/* À payer */}
+        {ordersToPayNow.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">À payer maintenant</p>
+            {ordersToPayNow.map(o => (
+              <Card key={o.id} className="border-amber-200 bg-amber-50/40 dark:border-amber-800 dark:bg-amber-950/20">
+                <CardContent className="p-4 flex items-center justify-between">
+                  <div className="space-y-0.5">
+                    <p className="font-mono font-semibold text-sm">{o.order_number}</p>
+                    <p className="text-xs text-muted-foreground">{fmtDate(o.created_at)}</p>
+                  </div>
+                  <div className="text-right space-y-1">
+                    <p className="font-bold text-lg">{formatCFA(o.total)}</p>
+                    <button
+                      onClick={() => { setPayOrder(o); setPayOperator('orange'); setPayPhone(''); setPayRef(''); }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-colors"
+                    >
+                      <CreditCard className="h-3.5 w-3.5" /> Payer maintenant
+                    </button>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+
+        {/* En validation */}
+        {ordersInValidation.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">En attente de validation comptable</p>
+            {ordersInValidation.map(o => (
+              <Card key={o.id} className="border-blue-200 bg-blue-50/30 dark:border-blue-800 dark:bg-blue-950/20">
+                <CardContent className="p-4 flex items-center justify-between">
+                  <div className="space-y-0.5">
+                    <p className="font-mono font-semibold text-sm">{o.order_number}</p>
+                    <p className="text-xs text-muted-foreground">Soumis le {fmtDate(o.payment_submitted_at)}</p>
+                    {o.payment_operator && <p className="text-xs text-muted-foreground capitalize">{o.payment_operator} — {o.payment_phone}</p>}
+                  </div>
+                  <div className="text-right space-y-1">
+                    <p className="font-bold">{formatCFA(o.total)}</p>
+                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
+                      <Clock className="h-3 w-3" /> En validation
+                    </span>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+
+        {/* Historique payé */}
+        {ordersPaid.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Historique — Payées</p>
+            {ordersPaid.map(o => (
+              <Card key={o.id} className="opacity-70">
+                <CardContent className="p-3 flex items-center justify-between">
+                  <div className="space-y-0.5">
+                    <p className="font-mono text-sm font-medium">{o.order_number}</p>
+                    <p className="text-xs text-muted-foreground">Validé le {fmtDate(o.payment_validated_at)}</p>
+                  </div>
+                  <div className="text-right space-y-1">
+                    <p className="font-semibold text-sm">{formatCFA(o.total)}</p>
+                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-emerald-100 text-emerald-700">
+                      <CheckCircle className="h-3 w-3" /> Payé
+                    </span>
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        )}
+
+        {!loading && ordersToPayNow.length === 0 && ordersInValidation.length === 0 && ordersPaid.length === 0 && (
+          <div className="text-center py-12 text-muted-foreground">
+            <Wallet className="h-12 w-12 mx-auto mb-3 opacity-40" />
+            <p>Aucun paiement à effectuer pour le moment.</p>
+          </div>
+        )}
+
+        {/* Dialog Mobile Money */}
+        <Dialog open={!!payOrder} onOpenChange={o => !o && setPayOrder(null)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2"><CreditCard className="h-5 w-5 text-primary" /> Paiement Mobile Money</DialogTitle>
+              <DialogDescription>
+                Commande {payOrder?.order_number} — Montant : <strong>{payOrder ? formatCFA(payOrder.total) : ''}</strong>
+              </DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-4 py-2">
+              <div className="space-y-2">
+                <Label>Opérateur</Label>
+                <Select value={payOperator} onValueChange={setPayOperator}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {MOBILE_MONEY_OPERATORS.map(op => <SelectItem key={op.value} value={op.value}>{op.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label>Numéro émetteur</Label>
+                <Input value={payPhone} onChange={e => setPayPhone(e.target.value)} placeholder="+225 07 00 00 00 00" maxLength={20} />
+              </div>
+              <div className="space-y-2">
+                <Label>Référence transaction</Label>
+                <Input value={payRef} onChange={e => setPayRef(e.target.value)} placeholder="Ex. MP260520.1234.A12345" maxLength={64} />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setPayOrder(null)}>{canDeferPayment ? 'Plus tard' : 'Annuler'}</Button>
+              <Button className="gradient-primary" onClick={handleSubmitPayment} disabled={paySubmitting || !payPhone.trim() || !payRef.trim()}>
+                {paySubmitting ? 'Envoi…' : 'Soumettre le paiement'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </div>
+    );
+  }
+  // ── Fin vue terrain ──────────────────────────────────────────────────────────
 
   return (
     <div className="space-y-6">
@@ -235,7 +565,7 @@ const Payments = () => {
                                 variant="ghost"
                                 size="icon"
                                 className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50"
-                                onClick={(e) => { e.stopPropagation(); setValidateDialog(payment); }}
+                                onClick={(e) => { e.stopPropagation(); openValidate(payment); }}
                               >
                                 <CheckCircle className="h-4 w-4" />
                               </Button>
@@ -319,11 +649,11 @@ const Payments = () => {
           <div className="grid gap-4 py-4">
             <div className="space-y-2">
               <Label>Référence de validation</Label>
-              <Input placeholder="Référence comptable..." />
+              <Input placeholder="Référence comptable / transaction Mobile Money..." value={validateRef} onChange={e => setValidateRef(e.target.value)} />
             </div>
             <div className="space-y-2">
               <Label>Notes de validation</Label>
-              <Textarea placeholder="Observations comptables..." />
+              <Textarea placeholder="Observations comptables..." value={validateNote} onChange={e => setValidateNote(e.target.value)} />
             </div>
             <div className="space-y-2">
               <Label>Attacher à un bordereau</Label>
@@ -340,8 +670,8 @@ const Payments = () => {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setValidateDialog(null)}>Annuler</Button>
-            <Button className="gradient-primary" onClick={() => setValidateDialog(null)}>
-              <CheckCircle className="mr-2 h-4 w-4" /> Valider le paiement
+            <Button className="gradient-primary" onClick={handleValidate} disabled={submitting}>
+              <CheckCircle className="mr-2 h-4 w-4" /> {submitting ? 'Validation…' : 'Valider le paiement'}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -385,6 +715,21 @@ const Payments = () => {
                       <div><p className="text-sm text-muted-foreground">Référence</p><p className="font-mono text-sm">{selectedPayment.reference}</p></div>
                     </>
                   )}
+                  {(selectedPayment.operator || selectedPayment.phone) && (
+                    <>
+                      <Separator />
+                      <div className="grid grid-cols-2 gap-4">
+                        {selectedPayment.operator && <div><p className="text-sm text-muted-foreground">Opérateur</p><p className="font-medium capitalize">{selectedPayment.operator}</p></div>}
+                        {selectedPayment.phone && <div><p className="text-sm text-muted-foreground">Téléphone</p><p className="font-mono text-sm">{selectedPayment.phone}</p></div>}
+                      </div>
+                    </>
+                  )}
+                  {selectedPayment.submittedAt && (
+                    <>
+                      <Separator />
+                      <div><p className="text-sm text-muted-foreground">Soumis le</p><p className="text-sm">{selectedPayment.submittedAt}</p></div>
+                    </>
+                  )}
                   {selectedPayment.validatedBy && (
                     <>
                       <Separator />
@@ -412,11 +757,11 @@ const Payments = () => {
                   {selectedPayment.status === 'en_attente' && (
                     <>
                       <Separator />
-                      <div className="flex gap-2">
-                        <Button className="flex-1 gradient-primary" onClick={() => { setSelectedPayment(null); setValidateDialog(selectedPayment); }}>
+                       <div className="flex gap-2">
+                        <Button className="flex-1 gradient-primary" onClick={() => { const p = selectedPayment; setSelectedPayment(null); openValidate(p); }}>
                           <CheckCircle className="mr-2 h-4 w-4" /> Valider
                         </Button>
-                        <Button variant="outline" className="flex-1 text-destructive border-destructive/30 hover:bg-destructive/10">
+                        <Button variant="outline" className="flex-1 text-destructive border-destructive/30 hover:bg-destructive/10" onClick={() => handleReject(selectedPayment)}>
                           <XCircle className="mr-2 h-4 w-4" /> Rejeter
                         </Button>
                       </div>

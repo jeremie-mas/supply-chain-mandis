@@ -3,8 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { AppSidebar } from '@/components/AppSidebar';
 import { useAuth } from '@/contexts/AuthContext';
-import { ROLES_CONFIG } from '@/types/auth';
+import { ROLES_CONFIG, type UserRole } from '@/types/auth';
 import { Bell, Search, ShoppingCart, Package, FileText, Check, Loader2, Sun, Moon } from 'lucide-react';
+
+const NW_ROLES: UserRole[] = ['point_de_vente', 'commercial_terrain', 'boutique', 'client_grossiste'];
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -29,6 +31,23 @@ const DashboardLayout = ({ children }: DashboardLayoutProps) => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const roleConfig = user ? ROLES_CONFIG[user.role] : null;
+  const isNWRole = user ? NW_ROLES.includes(user.role) : false;
+
+  useEffect(() => {
+    const brand = isNWRole ? 'nw' : 'mandis';
+    document.documentElement.setAttribute('data-brand', brand);
+
+    let link = document.querySelector("link[rel~='icon']") as HTMLLinkElement | null;
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      link.type = 'image/svg+xml';
+      document.head.appendChild(link);
+    }
+    link.href = isNWRole ? '/nw-logo.png' : '/ma-logo.png';
+
+    return () => { document.documentElement.removeAttribute('data-brand'); };
+  }, [isNWRole]);
   const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications();
   const { results, loading: searchLoading, search, clearResults } = useGlobalSearch();
   const { theme, toggleTheme } = useTheme();
@@ -69,6 +88,9 @@ const DashboardLayout = ({ children }: DashboardLayoutProps) => {
         <AppSidebar />
         
         <div className="flex-1 flex flex-col min-w-0">
+          {/* Brand bar */}
+          <div className={`h-1 w-full sticky top-0 z-20 ${isNWRole ? 'bg-[#1D44E8]' : 'bg-[#F07800]'}`} />
+
           {/* Header */}
           <header className="h-16 border-b border-border bg-card/95 backdrop-blur-sm flex items-center justify-between px-4 sticky top-0 z-10">
             <div className="flex items-center gap-4">
@@ -127,9 +149,22 @@ const DashboardLayout = ({ children }: DashboardLayoutProps) => {
             <div className="flex items-center gap-2">
               <CountrySelector />
               {roleConfig && (
-                <Badge variant="secondary" className={`${roleConfig.color} text-white`}>
-                  {roleConfig.label}
-                </Badge>
+                isNWRole ? (
+                  <div className="flex items-center gap-2 bg-[#1D44E8] rounded-md px-2 py-1 text-xs font-bold text-white">
+                    <img
+                      src="/nw-logo.png"
+                      alt="NW"
+                      className="h-5 w-auto object-contain"
+                      style={{ filter: 'brightness(0) invert(1)' }}
+                    />
+                    <span>{roleConfig.label}</span>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2 bg-white border border-[#F07800]/50 rounded-md px-2 py-1 text-xs font-bold">
+                    <img src="/ma-logo.png" alt="MA" className="h-5 w-auto object-contain" />
+                    <span className="text-[#1A1A1A]">{roleConfig.label}</span>
+                  </div>
+                )
               )}
 
               {/* Dark mode toggle */}

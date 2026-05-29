@@ -1,15 +1,17 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { ROLES_CONFIG, UserRole } from '@/types/auth';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
-import { Settings as SettingsIcon, Shield, Eye, LayoutDashboard, Loader2, User, Users, Globe } from 'lucide-react';
+import {
+  Settings as SettingsIcon, Shield, Eye, LayoutDashboard, Loader2,
+  User, Users, Globe, CheckCircle2, XCircle,
+} from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import UsersAdmin from './UsersAdmin';
 import Countries from './Countries';
@@ -29,7 +31,7 @@ const MODULES = [
 ];
 
 const SECTIONS = [
-  { key: 'navigation', label: 'Navigation principale', icon: LayoutDashboard },
+  { key: 'navigation', label: 'Navigation', icon: LayoutDashboard },
   { key: 'operations', label: 'Opérations', icon: Shield },
   { key: 'finance', label: 'Finance & Rapports', icon: Eye },
   { key: 'admin', label: 'Administration', icon: SettingsIcon },
@@ -59,7 +61,7 @@ const MODULE_COLUMNS: Record<string, { key: string; label: string }[]> = {
     { key: 'kpi_total', label: 'KPI Total commandes' },
     { key: 'kpi_en_cours', label: 'KPI En cours' },
     { key: 'kpi_livrees', label: 'KPI Livrées' },
-    { key: 'kpi_ca', label: 'KPI Chiffre d\'affaires' },
+    { key: 'kpi_ca', label: "KPI Chiffre d'affaires" },
     { key: 'btn_ajouter', label: '🔘 Bouton Ajouter' },
     { key: 'btn_valider', label: '🔘 Bouton Valider' },
     { key: 'btn_modifier', label: '🔘 Bouton Modifier' },
@@ -150,6 +152,9 @@ const EDITABLE_ROLES: UserRole[] = [
   'comptable',
   'responsable_logistique',
   'vendeur',
+  'point_de_vente',
+  'commercial_terrain',
+  'boutique',
   'client_grossiste',
   'client_direct',
 ];
@@ -163,8 +168,8 @@ const Settings = () => {
   const [moduleAccess, setModuleAccess] = useState<ModuleAccessRow[]>([]);
   const [viewSettings, setViewSettings] = useState<ViewSettingRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [activeRole, setActiveRole] = useState<UserRole>('responsable_operations_pays');
   const [selectedRole, setSelectedRole] = useState<UserRole>('responsable_operations_pays');
-  const [selectedModule, setSelectedModule] = useState('dashboard');
   const [viewMode, setViewMode] = useState<'role' | 'user'>('role');
   const [users, setUsers] = useState<UserOption[]>([]);
   const [selectedUserId, setSelectedUserId] = useState<string>('');
@@ -254,11 +259,16 @@ const Settings = () => {
   };
 
   if (loading) {
-    return <div className="flex items-center justify-center h-64"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>;
+    return (
+      <div className="flex items-center justify-center h-64">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
   }
 
-  const columns = MODULE_COLUMNS[selectedModule] || [];
   const selectedUser = users.find(u => u.userId === selectedUserId);
+  const viewRole = viewMode === 'user' ? (selectedUser?.role || 'client_direct') : selectedRole;
+  const viewUserId = viewMode === 'user' ? selectedUserId : undefined;
 
   return (
     <div className="space-y-6">
@@ -266,181 +276,210 @@ const Settings = () => {
         <h1 className="text-2xl font-bold text-foreground flex items-center gap-2">
           <SettingsIcon className="h-6 w-6" /> Paramètres
         </h1>
-        <p className="text-muted-foreground">Configuration des accès, vues, utilisateurs et pays</p>
+        <p className="text-muted-foreground text-sm">Accès aux modules, visibilité des vues, utilisateurs et pays</p>
       </div>
 
       <Tabs defaultValue="modules" className="space-y-4">
         <TabsList>
-          <TabsTrigger value="modules" className="flex items-center gap-2"><Shield className="h-4 w-4" />Accès aux modules</TabsTrigger>
-          <TabsTrigger value="views" className="flex items-center gap-2"><Eye className="h-4 w-4" />Paramètres de vue</TabsTrigger>
-          <TabsTrigger value="users" className="flex items-center gap-2"><Users className="h-4 w-4" />Utilisateurs</TabsTrigger>
-          <TabsTrigger value="countries" className="flex items-center gap-2"><Globe className="h-4 w-4" />Pays</TabsTrigger>
+          <TabsTrigger value="modules" className="flex items-center gap-2">
+            <Shield className="h-4 w-4" /> Accès aux modules
+          </TabsTrigger>
+          <TabsTrigger value="views" className="flex items-center gap-2">
+            <Eye className="h-4 w-4" /> Visibilité des vues
+          </TabsTrigger>
+          <TabsTrigger value="users" className="flex items-center gap-2">
+            <Users className="h-4 w-4" /> Utilisateurs
+          </TabsTrigger>
+          <TabsTrigger value="countries" className="flex items-center gap-2">
+            <Globe className="h-4 w-4" /> Pays
+          </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="modules">
-          <Card>
-            <CardHeader>
-              <CardTitle>Accès aux modules par rôle</CardTitle>
-              <CardDescription>Le Manager Général et le Directeur des Opérations ont toujours accès à tout.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Accordion type="multiple" defaultValue={SECTIONS.map(s => s.key)} className="space-y-2">
-                {SECTIONS.map(section => {
-                  const sectionModules = MODULES.filter(m => m.section === section.key);
-                  if (sectionModules.length === 0) return null;
-                  return (
-                    <AccordionItem key={section.key} value={section.key} className="border rounded-lg px-4">
-                      <AccordionTrigger className="hover:no-underline">
-                        <div className="flex items-center gap-2">
-                          <section.icon className="h-4 w-4 text-muted-foreground" />
-                          <span className="font-semibold">{section.label}</span>
-                          <Badge variant="secondary" className="ml-2">{sectionModules.length} modules</Badge>
-                        </div>
-                      </AccordionTrigger>
-                      <AccordionContent>
-                        <div className="overflow-x-auto">
-                          <Table>
-                            <TableHeader>
-                              <TableRow>
-                                <TableHead className="w-48">Module</TableHead>
-                                {EDITABLE_ROLES.map(role => (
-                                  <TableHead key={role} className="text-center min-w-[100px]">
-                                    <div className="text-xs">{ROLES_CONFIG[role].label}</div>
-                                  </TableHead>
-                                ))}
-                              </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                              {sectionModules.map(mod => (
-                                <TableRow key={mod.key}>
-                                  <TableCell className="font-medium">{mod.label}</TableCell>
-                                  {EDITABLE_ROLES.map(role => (
-                                    <TableCell key={role} className="text-center">
-                                      <Switch checked={getAccess(role, mod.key)} onCheckedChange={() => toggleAccess(role, mod.key)} />
-                                    </TableCell>
-                                  ))}
-                                </TableRow>
-                              ))}
-                            </TableBody>
-                          </Table>
-                        </div>
-                      </AccordionContent>
-                    </AccordionItem>
-                  );
-                })}
-              </Accordion>
-            </CardContent>
-          </Card>
-        </TabsContent>
+        {/* ── TAB 1 : ACCÈS AUX MODULES ── */}
+        <TabsContent value="modules" className="space-y-4">
+          {/* Role pills */}
+          <div className="flex flex-wrap gap-2">
+            {EDITABLE_ROLES.map(role => {
+              const activeCount = MODULES.filter(m => getAccess(role, m.key)).length;
+              const isActive = activeRole === role;
+              return (
+                <button
+                  key={role}
+                  onClick={() => setActiveRole(role)}
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-sm font-medium transition-all
+                    ${isActive
+                      ? 'bg-primary text-primary-foreground border-primary shadow-sm'
+                      : 'bg-background text-foreground border-border hover:border-primary/50 hover:bg-muted/50'
+                    }`}
+                >
+                  {ROLES_CONFIG[role].label}
+                  <span className={`text-xs px-1.5 py-0.5 rounded-full font-semibold
+                    ${isActive ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
+                    {activeCount}/{MODULES.length}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
 
-        <TabsContent value="views">
-          <Card>
-            <CardHeader>
-              <CardTitle>Visibilité des colonnes et données</CardTitle>
-              <CardDescription>Configurez les éléments visibles par rôle ou par utilisateur spécifique pour chaque module.</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex gap-4 flex-wrap items-end">
-                <div className="space-y-1">
-                  <Label>Mode</Label>
-                  <Select value={viewMode} onValueChange={v => setViewMode(v as 'role' | 'user')}>
-                    <SelectTrigger className="w-48">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="role">
-                        <div className="flex items-center gap-2"><Shield className="h-3 w-3" /> Par rôle</div>
-                      </SelectItem>
-                      <SelectItem value="user">
-                        <div className="flex items-center gap-2"><User className="h-3 w-3" /> Par utilisateur</div>
-                      </SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                {viewMode === 'role' ? (
-                  <div className="space-y-1">
-                    <Label>Rôle</Label>
-                    <Select value={selectedRole} onValueChange={v => setSelectedRole(v as UserRole)}>
-                      <SelectTrigger className="w-64"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        {EDITABLE_ROLES.map(role => <SelectItem key={role} value={role}>{ROLES_CONFIG[role].label}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                ) : (
-                  <div className="space-y-1">
-                    <Label>Utilisateur</Label>
-                    <Select value={selectedUserId} onValueChange={setSelectedUserId}>
-                      <SelectTrigger className="w-64"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        {users.map(u => (
-                          <SelectItem key={u.userId} value={u.userId}>
-                            {u.firstName} {u.lastName} ({ROLES_CONFIG[u.role]?.label})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                )}
-
-                <div className="space-y-1">
-                  <Label>Module</Label>
-                  <Select value={selectedModule} onValueChange={setSelectedModule}>
-                    <SelectTrigger className="w-48"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {Object.keys(MODULE_COLUMNS).map(key => (
-                        <SelectItem key={key} value={key}>{MODULES.find(m => m.key === key)?.label || key}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-
-              {viewMode === 'user' && selectedUser && (
-                <div className="text-sm text-muted-foreground bg-muted/50 rounded-lg p-3">
-                  Les paramètres utilisateur remplacent les paramètres du rôle. Si aucun paramètre utilisateur n'est défini, le paramètre du rôle <Badge variant="outline" className="mx-1">{ROLES_CONFIG[selectedUser.role]?.label}</Badge> s'applique.
-                </div>
-              )}
-
-              {columns.length > 0 ? (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Colonne / Donnée</TableHead>
-                      <TableHead className="w-32 text-center">Visible</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {columns.map(col => {
-                      const role = viewMode === 'user' ? (selectedUser?.role || 'client_direct') : selectedRole;
-                      const userId = viewMode === 'user' ? selectedUserId : undefined;
-                      const visible = getColumnVisible(role, selectedModule, col.key, userId);
+          {/* Module grid for the active role */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {SECTIONS.map(section => {
+              const sectionModules = MODULES.filter(m => m.section === section.key);
+              const enabledCount = sectionModules.filter(m => getAccess(activeRole, m.key)).length;
+              return (
+                <Card key={section.key}>
+                  <CardHeader className="pb-3">
+                    <CardTitle className="flex items-center justify-between text-sm font-semibold">
+                      <span className="flex items-center gap-2">
+                        <section.icon className="h-4 w-4 text-muted-foreground" />
+                        {section.label}
+                      </span>
+                      <Badge variant="secondary" className="text-xs">
+                        {enabledCount}/{sectionModules.length} actif{enabledCount > 1 ? 's' : ''}
+                      </Badge>
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="pt-0 space-y-1">
+                    {sectionModules.map(mod => {
+                      const enabled = getAccess(activeRole, mod.key);
                       return (
-                        <TableRow key={col.key}>
-                          <TableCell className="font-medium">{col.label}</TableCell>
-                          <TableCell className="text-center">
-                            <Switch
-                              checked={visible}
-                              onCheckedChange={() => toggleColumn(role, selectedModule, col.key, userId)}
-                            />
-                          </TableCell>
-                        </TableRow>
+                        <div
+                          key={mod.key}
+                          className={`flex items-center justify-between px-3 py-2 rounded-md transition-colors
+                            ${enabled ? 'bg-primary/5' : 'bg-muted/30'}`}
+                        >
+                          <div className="flex items-center gap-2">
+                            {enabled
+                              ? <CheckCircle2 className="h-3.5 w-3.5 text-primary shrink-0" />
+                              : <XCircle className="h-3.5 w-3.5 text-muted-foreground/40 shrink-0" />
+                            }
+                            <span className={`text-sm ${enabled ? 'text-foreground' : 'text-muted-foreground'}`}>
+                              {mod.label}
+                            </span>
+                          </div>
+                          <Switch
+                            checked={enabled}
+                            onCheckedChange={() => toggleAccess(activeRole, mod.key)}
+                          />
+                        </div>
                       );
                     })}
-                  </TableBody>
-                </Table>
-              ) : (
-                <p className="text-muted-foreground text-sm">Aucune colonne configurable pour ce module.</p>
-              )}
-            </CardContent>
-          </Card>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
         </TabsContent>
 
+        {/* ── TAB 2 : VISIBILITÉ DES VUES ── */}
+        <TabsContent value="views" className="space-y-4">
+          {/* Selector row */}
+          <div className="flex gap-3 flex-wrap items-end">
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Mode</Label>
+              <Select value={viewMode} onValueChange={v => setViewMode(v as 'role' | 'user')}>
+                <SelectTrigger className="w-44">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="role">
+                    <div className="flex items-center gap-2"><Shield className="h-3 w-3" /> Par rôle</div>
+                  </SelectItem>
+                  <SelectItem value="user">
+                    <div className="flex items-center gap-2"><User className="h-3 w-3" /> Par utilisateur</div>
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            {viewMode === 'role' ? (
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Rôle</Label>
+                <Select value={selectedRole} onValueChange={v => setSelectedRole(v as UserRole)}>
+                  <SelectTrigger className="w-64"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {EDITABLE_ROLES.map(role => (
+                      <SelectItem key={role} value={role}>{ROLES_CONFIG[role].label}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Utilisateur</Label>
+                <Select value={selectedUserId} onValueChange={setSelectedUserId}>
+                  <SelectTrigger className="w-72"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {users.map(u => (
+                      <SelectItem key={u.userId} value={u.userId}>
+                        {u.firstName} {u.lastName}
+                        <span className="text-muted-foreground ml-1">({ROLES_CONFIG[u.role]?.label})</span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+          </div>
+
+          {viewMode === 'user' && selectedUser && (
+            <div className="text-sm text-muted-foreground bg-muted/40 rounded-lg px-4 py-2.5 border border-border">
+              Les réglages de cet utilisateur remplacent ceux de son rôle&nbsp;
+              <Badge variant="outline" className="mx-1">{ROLES_CONFIG[selectedUser.role]?.label}</Badge>.
+              Sans réglage utilisateur, c'est le rôle qui s'applique.
+            </div>
+          )}
+
+          {/* All modules as accordion — no separate module selector needed */}
+          <Accordion type="multiple" defaultValue={Object.keys(MODULE_COLUMNS)} className="space-y-2">
+            {Object.entries(MODULE_COLUMNS).map(([moduleKey, cols]) => {
+              const moduleLabel = MODULES.find(m => m.key === moduleKey)?.label ?? moduleKey;
+              const visibleCount = cols.filter(c => getColumnVisible(viewRole, moduleKey, c.key, viewUserId)).length;
+              return (
+                <AccordionItem key={moduleKey} value={moduleKey} className="border rounded-lg px-4">
+                  <AccordionTrigger className="hover:no-underline py-3">
+                    <div className="flex items-center gap-3">
+                      <span className="font-medium text-sm">{moduleLabel}</span>
+                      <Badge variant="secondary" className="text-xs">
+                        {visibleCount}/{cols.length} visible{visibleCount > 1 ? 's' : ''}
+                      </Badge>
+                    </div>
+                  </AccordionTrigger>
+                  <AccordionContent className="pb-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                      {cols.map(col => {
+                        const visible = getColumnVisible(viewRole, moduleKey, col.key, viewUserId);
+                        return (
+                          <div
+                            key={col.key}
+                            className={`flex items-center justify-between px-3 py-2 rounded-md transition-colors
+                              ${visible ? 'bg-primary/5' : 'bg-muted/30'}`}
+                          >
+                            <span className={`text-sm ${visible ? 'text-foreground' : 'text-muted-foreground'}`}>
+                              {col.label}
+                            </span>
+                            <Switch
+                              checked={visible}
+                              onCheckedChange={() => toggleColumn(viewRole, moduleKey, col.key, viewUserId)}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </AccordionContent>
+                </AccordionItem>
+              );
+            })}
+          </Accordion>
+        </TabsContent>
+
+        {/* ── TAB 3 : UTILISATEURS ── */}
         <TabsContent value="users">
           <UsersAdmin />
         </TabsContent>
 
+        {/* ── TAB 4 : PAYS ── */}
         <TabsContent value="countries">
           <Countries />
         </TabsContent>
