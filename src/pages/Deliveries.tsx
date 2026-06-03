@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useViewSettings } from '@/hooks/useModuleAccess';
 import { supabase } from '@/integrations/supabase/client';
+import { useToast } from '@/hooks/use-toast';
 import { DELIVER_BEFORE_PAY_ROLES, PAY_BEFORE_DELIVERY_ROLES, CAN_DEFER_PAYMENT_ROLES } from '@/lib/orderFlow';
 import { PAYS_LIST } from '@/types/auth';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -22,7 +23,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Progress } from '@/components/ui/progress';
 import {
   Truck, Search, Plus, MapPin, Clock, CheckCircle2, Package, AlertTriangle, User, Phone, Calendar,
-  CreditCard, Upload, CheckCircle, XCircle,
+  CreditCard, Upload, CheckCircle, XCircle, Send,
 } from 'lucide-react';
 import { Textarea } from '@/components/ui/textarea';
 import { Separator } from '@/components/ui/separator';
@@ -97,6 +98,20 @@ type FieldOrder = {
   delivery_confirmation_status: string | null;
 };
 
+type ShipOrder = {
+  id: string;
+  order_number: string;
+  client: string;
+  total: number;
+  status: string;
+  payment_status: string | null;
+  created_at: string;
+  locality_region: string | null;
+  locality_prefecture: string | null;
+  locality_name: string | null;
+  pays_id: string;
+};
+
 const MOBILE_MONEY_OPERATORS_DEL = [
   { value: 'orange', label: 'Orange Money' },
   { value: 'mtn', label: 'MTN MoMo' },
@@ -109,17 +124,26 @@ const formatCFA_del = (n: number) => `${n.toLocaleString()} F CFA`;
 const Deliveries = () => {
   const { selectedPaysId, user } = useAuth();
   const { isColumnVisible: v } = useViewSettings('deliveries');
+  const { toast } = useToast();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [selectedDelivery, setSelectedDelivery] = useState<Delivery | null>(null);
 
   const isSelfOrderer = !!user && ['client_grossiste', 'point_de_vente', 'commercial_terrain', 'boutique'].includes(user.role);
+  const isLogistiqueManager = user?.role === 'responsable_logistique';
   const isDeliverBeforePay = !!user && DELIVER_BEFORE_PAY_ROLES.includes(user.role as any);
   const canDeferPayment = !!user && CAN_DEFER_PAYMENT_ROLES.includes(user.role as any);
 
   // Field user: real orders from supabase
   const [fieldOrders, setFieldOrders] = useState<FieldOrder[]>([]);
   const [fieldLoading, setFieldLoading] = useState(false);
+
+  // Logistique expedition state
+  const [shipOrders, setShipOrders] = useState<ShipOrder[]>([]);
+  const [shipLoading, setShipLoading] = useState(false);
+  const [expedierOrder, setExpedierOrder] = useState<ShipOrder | null>(null);
+  const [selectedTransporter, setSelectedTransporter] = useState('');
+  const [expedierSubmitting, setExpedierSubmitting] = useState(false);
 
   // Confirm delivery state
   const [confirmOrder, setConfirmOrder] = useState<FieldOrder | null>(null);
@@ -147,6 +171,19 @@ const Deliveries = () => {
     setFieldLoading(false);
   };
 
+  const fetchShipOrders = async () => {
+    setShipLoading(true);
+    let query = supabase
+      .from('orders')
+      .select('id, order_number, client, total, status, payment_status, created_at, locality_region, locality_prefecture, locality_name, pays_id')
+      .in('status', ['validee_ventes', 'en_preparation', 'en_livraison', 'livree'])
+      .order('created_at', { ascending: false });
+    if (selectedPaysId !== 'all') query = query.eq('pays_id', selectedPaysId);
+    const { data } = await query;
+    setShipOrders((data as ShipOrder[]) || []);
+    setShipLoading(false);
+  };
+
   useEffect(() => {
     if (!isSelfOrderer) return;
     fetchFieldOrders();
@@ -155,6 +192,15 @@ const Deliveries = () => {
       .subscribe();
     return () => { supabase.removeChannel(ch); };
   }, [user?.id]);
+
+  useEffect(() => {
+    if (!isLogistiqueManager) return;
+    fetchShipOrders();
+    const ch = supabase.channel('deliveries-logistique')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, fetchShipOrders)
+      .subscribe();
+    return () => { supabase.removeChannel(ch); };
+  }, [user?.id, selectedPaysId]);
 
   const handleConfirmDelivery = async () => {
     if (!confirmOrder) return;
@@ -205,6 +251,18 @@ const Deliveries = () => {
     fetchFieldOrders();
   };
 
+  const handleExpedier = async () => {
+    if (!expedierOrder) return;
+    setExpedierSubmitting(true);
+    const { error } = await supabase.from('orders').update({ status: 'en_livraison' }).eq('id', expedierOrder.id);
+    setExpedierSubmitting(false);
+    if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
+    toast({ title: 'Commande expédiée', description: `${expedierOrder.order_number} — Le client peut suivre la livraison.` });
+    setExpedierOrder(null);
+    setSelectedTransporter('');
+    await fetchShipOrders();
+  };
+
   // ── Vue terrain : confirmer ses livraisons ────────────────────────────────
   if (isSelfOrderer) {
     const toConfirm = fieldOrders.filter(o => o.status === 'en_livraison' && !o.delivery_confirmation_status);
@@ -218,7 +276,7 @@ const Deliveries = () => {
           <p className="text-muted-foreground">Confirmez la réception de vos commandes livrées</p>
         </div>
 
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <Card><CardContent className="p-4 flex items-center gap-3">
             <div className="p-2.5 rounded-xl bg-cyan-500/10"><Truck className="h-5 w-5 text-cyan-500" /></div>
             <div><p className="text-xl font-bold">{toConfirm.length}</p><p className="text-xs text-muted-foreground">À confirmer</p></div>
@@ -366,6 +424,227 @@ const Deliveries = () => {
   }
   // ── Fin vue terrain ──────────────────────────────────────────────────────────
 
+  // ── Vue logistique : expédition des commandes ─────────────────────────────
+  if (isLogistiqueManager) {
+    const countryTransporters = mockTransporters.filter(t => selectedPaysId === 'all' || t.paysId === selectedPaysId);
+    const toShip = shipOrders.filter(o =>
+      o.status === 'validee_ventes' ||
+      (o.status === 'en_preparation' && o.payment_status === 'paye')
+    );
+    const inTransit = shipOrders.filter(o => o.status === 'en_livraison');
+    const delivered = shipOrders.filter(o => o.status === 'livree');
+
+    const formatLocality = (o: ShipOrder) => {
+      const parts = [o.locality_region, o.locality_prefecture, o.locality_name].filter(Boolean);
+      return parts.join(' › ') || '—';
+    };
+
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">Expédition des Commandes</h1>
+          <p className="text-muted-foreground">Traitez les commandes prêtes à être expédiées</p>
+        </div>
+
+        {/* Stats */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <Card><CardContent className="p-4 flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-amber-500/10"><Package className="h-5 w-5 text-amber-500" /></div>
+            <div><p className="text-xl font-bold">{toShip.length}</p><p className="text-xs text-muted-foreground">À expédier</p></div>
+          </CardContent></Card>
+          <Card><CardContent className="p-4 flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-blue-500/10"><Truck className="h-5 w-5 text-blue-500" /></div>
+            <div><p className="text-xl font-bold">{inTransit.length}</p><p className="text-xs text-muted-foreground">En transit</p></div>
+          </CardContent></Card>
+          <Card><CardContent className="p-4 flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-emerald-500/10"><CheckCircle2 className="h-5 w-5 text-emerald-500" /></div>
+            <div><p className="text-xl font-bold">{delivered.length}</p><p className="text-xs text-muted-foreground">Livrées</p></div>
+          </CardContent></Card>
+        </div>
+
+        <Tabs defaultValue="to_ship" className="space-y-4">
+          <TabsList>
+            <TabsTrigger value="to_ship">À expédier ({toShip.length})</TabsTrigger>
+            <TabsTrigger value="in_transit">En transit ({inTransit.length})</TabsTrigger>
+            <TabsTrigger value="delivered">Livrées ({delivered.length})</TabsTrigger>
+          </TabsList>
+
+          {/* À expédier */}
+          <TabsContent value="to_ship">
+            <Card>
+              <CardContent className="p-0 overflow-x-auto">
+                {shipLoading ? (
+                  <div className="text-center py-8 text-muted-foreground">Chargement...</div>
+                ) : toShip.length === 0 ? (
+                  <div className="text-center py-12 text-muted-foreground">
+                    <Package className="h-12 w-12 mx-auto mb-3 opacity-40" />
+                    <p>Aucune commande prête à expédier.</p>
+                  </div>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>N° Commande</TableHead>
+                        <TableHead>Client</TableHead>
+                        <TableHead>Localité</TableHead>
+                        <TableHead className="text-right">Montant</TableHead>
+                        <TableHead>Date</TableHead>
+                        <TableHead>Statut</TableHead>
+                        <TableHead></TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {toShip.map(o => (
+                        <TableRow key={o.id}>
+                          <TableCell className="font-mono font-semibold text-sm">{o.order_number}</TableCell>
+                          <TableCell className="font-medium">{o.client}</TableCell>
+                          <TableCell className="text-sm text-muted-foreground">{formatLocality(o)}</TableCell>
+                          <TableCell className="text-right font-semibold">{formatCFA_del(o.total)}</TableCell>
+                          <TableCell className="text-sm text-muted-foreground">
+                            {new Date(o.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="outline" className="bg-amber-500/10 text-amber-600 border-amber-200 text-xs">
+                              {o.status === 'validee_ventes' ? 'Validée' : 'En préparation'}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>
+                            <Button size="sm" className="gradient-primary" onClick={() => { setExpedierOrder(o); setSelectedTransporter(''); }}>
+                              <Send className="mr-1.5 h-3.5 w-3.5" /> Expédier
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          {/* En transit */}
+          <TabsContent value="in_transit">
+            <Card>
+              <CardContent className="p-0 overflow-x-auto">
+                {inTransit.length === 0 ? (
+                  <div className="text-center py-12 text-muted-foreground">
+                    <Truck className="h-12 w-12 mx-auto mb-3 opacity-40" />
+                    <p>Aucune commande en transit.</p>
+                  </div>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>N° Commande</TableHead>
+                        <TableHead>Client</TableHead>
+                        <TableHead>Localité</TableHead>
+                        <TableHead className="text-right">Montant</TableHead>
+                        <TableHead>Date</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {inTransit.map(o => (
+                        <TableRow key={o.id}>
+                          <TableCell className="font-mono font-semibold text-sm">{o.order_number}</TableCell>
+                          <TableCell className="font-medium">{o.client}</TableCell>
+                          <TableCell className="text-sm text-muted-foreground">{formatLocality(o)}</TableCell>
+                          <TableCell className="text-right font-semibold">{formatCFA_del(o.total)}</TableCell>
+                          <TableCell className="text-sm text-muted-foreground">
+                            {new Date(o.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          {/* Livrées */}
+          <TabsContent value="delivered">
+            <Card>
+              <CardContent className="p-0 overflow-x-auto">
+                {delivered.length === 0 ? (
+                  <div className="text-center py-12 text-muted-foreground">
+                    <CheckCircle2 className="h-12 w-12 mx-auto mb-3 opacity-40" />
+                    <p>Aucune commande livrée.</p>
+                  </div>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>N° Commande</TableHead>
+                        <TableHead>Client</TableHead>
+                        <TableHead>Localité</TableHead>
+                        <TableHead className="text-right">Montant</TableHead>
+                        <TableHead>Date</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {delivered.map(o => (
+                        <TableRow key={o.id}>
+                          <TableCell className="font-mono font-semibold text-sm">{o.order_number}</TableCell>
+                          <TableCell className="font-medium">{o.client}</TableCell>
+                          <TableCell className="text-sm text-muted-foreground">{formatLocality(o)}</TableCell>
+                          <TableCell className="text-right font-semibold">{formatCFA_del(o.total)}</TableCell>
+                          <TableCell className="text-sm text-muted-foreground">
+                            {new Date(o.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })}
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+        </Tabs>
+
+        {/* Dialog expédition */}
+        <Dialog open={!!expedierOrder} onOpenChange={open => !open && setExpedierOrder(null)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2">
+                <Send className="h-5 w-5 text-primary" /> Expédier la commande
+              </DialogTitle>
+              <DialogDescription>
+                {expedierOrder?.order_number} — {expedierOrder?.client} — {expedierOrder ? formatCFA_del(expedierOrder.total) : ''}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-2">
+              {expedierOrder && (
+                <div className="rounded-md border bg-muted/30 p-3 text-sm flex items-center gap-2">
+                  <MapPin className="h-3.5 w-3.5 text-muted-foreground flex-shrink-0" />
+                  <span className="text-muted-foreground">Localité :</span>
+                  <span className="font-medium">{formatLocality(expedierOrder)}</span>
+                </div>
+              )}
+              <div className="space-y-2">
+                <Label>Transporteur (optionnel)</Label>
+                <Select value={selectedTransporter} onValueChange={setSelectedTransporter}>
+                  <SelectTrigger><SelectValue placeholder="Sélectionner un transporteur" /></SelectTrigger>
+                  <SelectContent>
+                    {countryTransporters.filter(t => t.isAvailable).map(t => (
+                      <SelectItem key={t.id} value={t.name}>{t.name} — {t.vehicule}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setExpedierOrder(null)}>Annuler</Button>
+              <Button className="gradient-primary" onClick={handleExpedier} disabled={expedierSubmitting}>
+                {expedierSubmitting ? 'Expédition...' : "Confirmer l'expédition"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </div>
+    );
+  }
+  // ── Fin vue logistique ─────────────────────────────────────────────────────
+
   const countryFiltered = mockDeliveries.filter(d => selectedPaysId === 'all' || d.paysId === selectedPaysId);
   const countryTransporters = mockTransporters.filter(t => selectedPaysId === 'all' || t.paysId === selectedPaysId);
 
@@ -439,7 +718,7 @@ const Deliveries = () => {
       </div>
 
       {/* Stats */}
-      <div className="grid gap-4 md:grid-cols-5">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
         {v('kpi_total') && <Card><CardContent className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-blue-500/10"><Truck className="h-5 w-5 text-blue-500" /></div>
           <div><p className="text-2xl font-bold">{stats.total}</p><p className="text-sm text-muted-foreground">Total</p></div>
@@ -499,6 +778,7 @@ const Deliveries = () => {
               </div>
             </CardHeader>
             <CardContent>
+              <div className="overflow-x-auto">
               <Table>
                  <TableHeader>
                   <TableRow>
@@ -541,6 +821,7 @@ const Deliveries = () => {
                   })}
                 </TableBody>
               </Table>
+              </div>
               {filtered.length === 0 && (
                 <div className="text-center py-8 text-muted-foreground">
                   <Truck className="h-12 w-12 mx-auto mb-3 opacity-50" />
@@ -558,6 +839,7 @@ const Deliveries = () => {
               <CardDescription>Liste des transporteurs par pays</CardDescription>
             </CardHeader>
             <CardContent>
+              <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -589,6 +871,7 @@ const Deliveries = () => {
                   })}
                 </TableBody>
               </Table>
+              </div>
             </CardContent>
           </Card>
         </TabsContent>

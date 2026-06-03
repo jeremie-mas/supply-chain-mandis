@@ -258,7 +258,7 @@ const Dashboard = () => {
 
       {/* Stats Grid */}
       {statCards.length > 0 && (
-        <div className="grid gap-4 grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+        <div className="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
           {statCards.map((stat, i) => (
             <Card key={stat.key} className={`border border-border/50 card-hover animate-fade-in-up stagger-${i + 1}`}>
               <CardContent className="p-4">

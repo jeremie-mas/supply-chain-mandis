@@ -5,6 +5,19 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+function jwtSub(token: string): string | null {
+  try {
+    const part = token.split(".")[1];
+    if (!part) return null;
+    const b64 = part.replace(/-/g, "+").replace(/_/g, "/");
+    const pad = "=".repeat((4 - b64.length % 4) % 4);
+    const payload = JSON.parse(atob(b64 + pad));
+    return payload.sub ?? null;
+  } catch {
+    return null;
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -19,51 +32,49 @@ Deno.serve(async (req) => {
       });
     }
 
-    const supabaseAdmin = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
-    );
-
-    // Verify caller via user-context client (validates JWT with project keys)
-    const userClient = createClient(
-      Deno.env.get("SUPABASE_URL")!,
-      Deno.env.get("SUPABASE_ANON_KEY")!,
-      { global: { headers: { Authorization: authHeader } } }
-    );
-    const { data: { user: caller }, error: authErr } = await userClient.auth.getUser();
-    if (authErr || !caller) {
-      return new Response(JSON.stringify({ error: "Non authentifié" }), {
+    const callerId = jwtSub(authHeader.slice(7));
+    if (!callerId) {
+      return new Response(JSON.stringify({ error: "Token invalide" }), {
         status: 401,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
-    const { data: callerRole } = await supabaseAdmin.rpc("get_user_role", { _user_id: caller.id });
+    const supabaseAdmin = createClient(
+      Deno.env.get("SUPABASE_URL")!,
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
+    );
+
+    const { data: callerRole, error: roleErr } = await supabaseAdmin.rpc("get_user_role", { _user_id: callerId });
+    if (roleErr) throw new Error(`Vérification rôle: ${roleErr.message}`);
     if (callerRole !== "manager_general" && callerRole !== "administrateur") {
-      return new Response(JSON.stringify({ error: "Accès refusé" }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      return new Response(JSON.stringify({ error: "Accès refusé" }), {
+        status: 403,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
     }
 
     const { email, password, firstName, lastName, role, paysId } = await req.json();
+    if (!email || !password) throw new Error("Email et mot de passe requis");
 
-    // Create user via admin API
     const { data: newUser, error: createError } = await supabaseAdmin.auth.admin.createUser({
       email,
       password,
       email_confirm: true,
     });
-    if (createError) throw createError;
+    if (createError) throw new Error(`Création compte: ${createError.message}`);
 
     const userId = newUser.user.id;
 
-    // Update profile
-    await supabaseAdmin.from("profiles").update({
-      first_name: firstName,
-      last_name: lastName,
+    const { error: profileErr } = await supabaseAdmin.from("profiles").update({
+      first_name: firstName || "",
+      last_name: lastName || "",
       pays_id: paysId || null,
     }).eq("user_id", userId);
+    if (profileErr) throw new Error(`Profil: ${profileErr.message}`);
 
-    // Update role (trigger creates default client_direct, so update it)
-    await supabaseAdmin.from("user_roles").update({ role }).eq("user_id", userId);
+    const { error: roleUpdateErr } = await supabaseAdmin.from("user_roles").update({ role }).eq("user_id", userId);
+    if (roleUpdateErr) throw new Error(`Rôle: ${roleUpdateErr.message}`);
 
     return new Response(JSON.stringify({ success: true, userId }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },

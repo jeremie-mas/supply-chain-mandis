@@ -5,48 +5,77 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+/** Extracts the `sub` (user_id) from a JWT payload without signature verification. */
+function jwtSub(token: string): string | null {
+  try {
+    const part = token.split(".")[1];
+    if (!part) return null;
+    const b64 = part.replace(/-/g, "+").replace(/_/g, "/");
+    const pad = "=".repeat((4 - b64.length % 4) % 4);
+    const payload = JSON.parse(atob(b64 + pad));
+    return payload.sub ?? null;
+  } catch {
+    return null;
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
 
   try {
+    const authHeader = req.headers.get("Authorization");
+    if (!authHeader?.startsWith("Bearer ")) {
+      return new Response(JSON.stringify({ error: "Non authentifié" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const callerId = jwtSub(authHeader.slice(7));
+    if (!callerId) {
+      return new Response(JSON.stringify({ error: "Token invalide" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const supabaseAdmin = createClient(
       Deno.env.get("SUPABASE_URL")!,
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
     );
 
-    // Verify caller is manager_general
-    const authHeader = req.headers.get("Authorization")!;
-    const token = authHeader.replace("Bearer ", "");
-    const { data: { user: caller } } = await supabaseAdmin.auth.getUser(token);
-    if (!caller) throw new Error("Non authentifié");
-
-    const { data: callerRole } = await supabaseAdmin.rpc("get_user_role", { _user_id: caller.id });
+    const { data: callerRole, error: roleErr } = await supabaseAdmin.rpc("get_user_role", { _user_id: callerId });
+    if (roleErr) throw new Error(`Vérification rôle: ${roleErr.message}`);
     if (callerRole !== "manager_general" && callerRole !== "administrateur") {
-      return new Response(JSON.stringify({ error: "Accès refusé" }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      return new Response(JSON.stringify({ error: "Accès refusé" }), {
+        status: 403,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
     }
 
     const { userId, firstName, lastName, role, paysId, isActive } = await req.json();
+    if (!userId) throw new Error("userId requis");
 
-    // Update profile
-    await supabaseAdmin.from("profiles").update({
+    const { error: profileErr } = await supabaseAdmin.from("profiles").update({
       first_name: firstName,
       last_name: lastName,
       pays_id: paysId || null,
       is_active: isActive,
     }).eq("user_id", userId);
+    if (profileErr) throw new Error(`Profil: ${profileErr.message}`);
 
-    // Update role
     if (role) {
-      await supabaseAdmin.from("user_roles").update({ role }).eq("user_id", userId);
+      const { error: roleUpdateErr } = await supabaseAdmin.from("user_roles").update({ role }).eq("user_id", userId);
+      if (roleUpdateErr) throw new Error(`Rôle: ${roleUpdateErr.message}`);
     }
 
-    // Disable/enable user in auth
-    if (typeof isActive === 'boolean') {
-      await supabaseAdmin.auth.admin.updateUserById(userId, {
-        ban_duration: isActive ? 'none' : '876600h', // ~100 years ban if inactive
+    if (typeof isActive === "boolean") {
+      const { error: banErr } = await supabaseAdmin.auth.admin.updateUserById(userId, {
+        ban_duration: isActive ? "none" : "876600h",
       });
+      if (banErr) throw new Error(`Auth ban: ${banErr.message}`);
     }
 
     return new Response(JSON.stringify({ success: true }), {

@@ -5,24 +5,48 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+function jwtSub(token: string): string | null {
+  try {
+    const part = token.split(".")[1];
+    if (!part) return null;
+    const b64 = part.replace(/-/g, "+").replace(/_/g, "/");
+    const pad = "=".repeat((4 - b64.length % 4) % 4);
+    const payload = JSON.parse(atob(b64 + pad));
+    return payload.sub ?? null;
+  } catch {
+    return null;
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
   }
 
   try {
+    const authHeader = req.headers.get("Authorization");
+    if (!authHeader?.startsWith("Bearer ")) {
+      return new Response(JSON.stringify({ error: "Non authentifié" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const callerId = jwtSub(authHeader.slice(7));
+    if (!callerId) {
+      return new Response(JSON.stringify({ error: "Token invalide" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const supabaseAdmin = createClient(
       Deno.env.get("SUPABASE_URL")!,
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
     );
 
-    // Verify caller is manager_general
-    const authHeader = req.headers.get("Authorization")!;
-    const token = authHeader.replace("Bearer ", "");
-    const { data: { user: caller } } = await supabaseAdmin.auth.getUser(token);
-    if (!caller) throw new Error("Non authentifié");
-
-    const { data: callerRole } = await supabaseAdmin.rpc("get_user_role", { _user_id: caller.id });
+    const { data: callerRole, error: roleErr } = await supabaseAdmin.rpc("get_user_role", { _user_id: callerId });
+    if (roleErr) throw new Error(`Vérification rôle: ${roleErr.message}`);
     if (callerRole !== "manager_general" && callerRole !== "administrateur") {
       return new Response(JSON.stringify({ error: "Accès refusé" }), {
         status: 403,
@@ -31,26 +55,24 @@ Deno.serve(async (req) => {
     }
 
     const { email, firstName, lastName, role, paysId } = await req.json();
-
     if (!email) throw new Error("L'email est requis");
 
-    // Invite user via admin API (sends magic link email)
     const { data: inviteData, error: inviteError } = await supabaseAdmin.auth.admin.inviteUserByEmail(email, {
       data: { first_name: firstName, last_name: lastName },
     });
-    if (inviteError) throw inviteError;
+    if (inviteError) throw new Error(`Invitation: ${inviteError.message}`);
 
     const userId = inviteData.user.id;
 
-    // Update profile
-    await supabaseAdmin.from("profiles").update({
-      first_name: firstName || '',
-      last_name: lastName || '',
+    const { error: profileErr } = await supabaseAdmin.from("profiles").update({
+      first_name: firstName || "",
+      last_name: lastName || "",
       pays_id: paysId || null,
     }).eq("user_id", userId);
+    if (profileErr) throw new Error(`Profil: ${profileErr.message}`);
 
-    // Update role
-    await supabaseAdmin.from("user_roles").update({ role }).eq("user_id", userId);
+    const { error: roleUpdateErr } = await supabaseAdmin.from("user_roles").update({ role }).eq("user_id", userId);
+    if (roleUpdateErr) throw new Error(`Rôle: ${roleUpdateErr.message}`);
 
     return new Response(JSON.stringify({ success: true, userId }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },

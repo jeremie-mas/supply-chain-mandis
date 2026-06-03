@@ -13,8 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { toast } from 'sonner';
 import { Plus, CheckCircle2, XCircle, Image as ImageIcon, Loader2 } from 'lucide-react';
-import LocalitySelector, { LocalityValue } from '@/components/LocalitySelector';
-import { useCommercialZones } from '@/hooks/useCommercialZones';
+import { LocalityValue, CommercialTerrainLocalitySelector } from '@/components/LocalitySelector';
 
 type Kind = 'pdv' | 'boutique' | 'showroom';
 
@@ -136,6 +135,7 @@ export default function Subscriptions() {
               ) : filtered.length === 0 ? (
                 <p className="text-center text-muted-foreground py-12">Aucun abonnement</p>
               ) : (
+                <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -201,6 +201,7 @@ export default function Subscriptions() {
                     ))}
                   </TableBody>
                 </Table>
+                </div>
               )}
             </TabsContent>
           </Tabs>
@@ -223,7 +224,6 @@ function SubscriptionFormDialog({ onClose }: { onClose: () => void }) {
   const [form, setForm] = useState<Record<string, any>>({});
   const [photo, setPhoto] = useState<File | null>(null);
   const [locality, setLocality] = useState<LocalityValue>({});
-  const { zones: myZones } = useCommercialZones(user?.id);
   const isCommercialTerrain = user?.role === 'commercial_terrain';
 
   const setF = (k: string, v: any) => setForm(prev => ({ ...prev, [k]: v }));
@@ -242,8 +242,8 @@ function SubscriptionFormDialog({ onClose }: { onClose: () => void }) {
         // Store the storage path; signed URLs are generated at view time (bucket is private).
         photo_url = path;
       }
-      if (isCommercialTerrain && (!locality.region || !locality.canton)) {
-        toast.error('Sélectionnez au moins la région et le canton');
+      if (isCommercialTerrain && !locality.canton) {
+        toast.error('Sélectionnez le canton de votre zone d\'intervention');
         setSubmitting(false); return;
       }
       const { error } = await supabase.from('subscriptions').insert({
@@ -352,16 +352,17 @@ function SubscriptionFormDialog({ onClose }: { onClose: () => void }) {
         </Field>
       </div>
 
-      <div className="space-y-2 pt-2 border-t border-border">
-        <Label className="text-sm">Localité d'intervention {isCommercialTerrain && <span className="text-xs text-muted-foreground">(parmi vos zones affectées)</span>}</Label>
-        <LocalitySelector
-          paysId={user?.paysId || 'tg'}
-          zones={isCommercialTerrain ? myZones : []}
-          value={locality}
-          onChange={setLocality}
-          compact
-        />
-      </div>
+      {isCommercialTerrain && user && (
+        <div className="space-y-2 pt-2 border-t border-border">
+          <Label className="text-sm">Localité d'intervention <span className="text-xs text-muted-foreground">(canton et localité)</span></Label>
+          <CommercialTerrainLocalitySelector
+            paysId={user.paysId || 'tg'}
+            userId={user.id}
+            value={locality}
+            onChange={setLocality}
+          />
+        </div>
+      )}
 
       <DialogFooter>
         <Button variant="outline" onClick={onClose} disabled={submitting}>Annuler</Button>

@@ -195,7 +195,7 @@ const Reports = () => {
       </div>
 
       {/* Quick stats */}
-      <div className="grid gap-4 md:grid-cols-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <Card><CardContent className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-blue-500/10"><Wallet className="h-5 w-5 text-blue-500" /></div>
           <div><p className="text-2xl font-bold">{filteredPayments.length}</p><p className="text-sm text-muted-foreground">Paiements</p></div>
@@ -236,6 +236,7 @@ const Reports = () => {
               </div>
             </CardHeader>
             <CardContent>
+              <div className="overflow-x-auto">
               <Table>
                 <TableHeader><TableRow>
                   <TableHead>N° Paiement</TableHead><TableHead>Commande</TableHead><TableHead>Client</TableHead>
@@ -255,6 +256,7 @@ const Reports = () => {
                   ))}
                 </TableBody>
               </Table>
+              </div>
               <div className="mt-4 pt-4 border-t flex justify-end">
                 <p className="text-lg font-bold">Total : {formatCFA(filteredPayments.reduce((s, p) => s + p.amount, 0))}</p>
               </div>
@@ -276,6 +278,7 @@ const Reports = () => {
               </div>
             </CardHeader>
             <CardContent>
+              <div className="overflow-x-auto">
               <Table>
                 <TableHeader><TableRow>
                   <TableHead>Référence</TableHead><TableHead>Produit</TableHead><TableHead>Catégorie</TableHead>
@@ -300,6 +303,7 @@ const Reports = () => {
                   ))}
                 </TableBody>
               </Table>
+              </div>
             </CardContent>
           </Card>
         </TabsContent>
@@ -318,6 +322,7 @@ const Reports = () => {
               </div>
             </CardHeader>
             <CardContent>
+              <div className="overflow-x-auto">
               <Table>
                 <TableHeader><TableRow>
                   <TableHead>N° Commande</TableHead><TableHead>Client</TableHead><TableHead>Statut</TableHead>
@@ -336,6 +341,7 @@ const Reports = () => {
                   ))}
                 </TableBody>
               </Table>
+              </div>
               <div className="mt-4 pt-4 border-t flex justify-end">
                 <p className="text-lg font-bold">CA total : {formatCFA(filteredOrders.filter(o => o.statut !== 'Annulée').reduce((s, o) => s + o.montant, 0))}</p>
               </div>
@@ -357,6 +363,7 @@ const Reports = () => {
               </div>
             </CardHeader>
             <CardContent>
+              <div className="overflow-x-auto">
               <Table>
                 <TableHeader><TableRow>
                   <TableHead>Pays</TableHead><TableHead>Code</TableHead><TableHead className="text-right">Commandes</TableHead>
@@ -381,6 +388,7 @@ const Reports = () => {
                   ))}
                 </TableBody>
               </Table>
+              </div>
               <div className="mt-4 pt-4 border-t flex justify-between">
                 <p className="font-bold">Total : {countryConsolidated.reduce((s, c) => s + c.commandes, 0)} commandes</p>
                 <p className="text-lg font-bold">CA global : {formatCFA(countryConsolidated.reduce((s, c) => s + c.ca, 0))}</p>

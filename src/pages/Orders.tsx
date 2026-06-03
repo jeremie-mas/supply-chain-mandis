@@ -18,8 +18,7 @@ import { ShoppingCart, Search, Plus, Clock, CheckCircle, AlertTriangle, XCircle,
 import { useToast } from '@/hooks/use-toast';
 import type { Tables } from '@/integrations/supabase/types';
 import { flowLabelForRole, PAY_BEFORE_DELIVERY_ROLES, DELIVER_BEFORE_PAY_ROLES, CAN_DEFER_PAYMENT_ROLES } from '@/lib/orderFlow';
-import LocalitySelector, { LocalityValue } from '@/components/LocalitySelector';
-import { useCommercialZones } from '@/hooks/useCommercialZones';
+import { LocalityValue, CommercialTerrainLocalitySelector } from '@/components/LocalitySelector';
 
 type OrderRow = Tables<'orders'>;
 type OrderItemRow = Tables<'order_items'>;
@@ -74,9 +73,7 @@ const Orders = () => {
   const [newClientType, setNewClientType] = useState<'grossiste' | 'boutique'>('grossiste');
   const [newItems, setNewItems] = useState<{ product_id: string; quantity: number }[]>([{ product_id: '', quantity: 1 }]);
   const [newLocality, setNewLocality] = useState<LocalityValue>({});
-  const { zones: myZones } = useCommercialZones(user?.id);
-  const FIELD_ROLES = ['commercial_terrain','point_de_vente','boutique','vendeur'];
-  const needsLocality = !!user && FIELD_ROLES.includes(user.role);
+  const needsLocality = user?.role === 'commercial_terrain';
 
   // Payment popup
   const [payOrder, setPayOrder] = useState<OrderWithItems | null>(null);
@@ -100,8 +97,8 @@ const Orders = () => {
   const canDeferPayment = CAN_DEFER_PAYMENT_ROLES.includes(user?.role as any);
   const isComptable = user?.role === 'comptable';
   const isSelfOrderer = isPayBeforeDelivery || isDeliverBeforePay;
-  const isDO = user?.role === 'directeur_operations' || user?.role === 'manager_general';
-  const isRespVentes = user?.role === 'responsable_ventes';
+  const isDO = ['directeur_operations', 'manager_general', 'administrateur'].includes(user?.role ?? '');
+  const isRespVentes = ['responsable_ventes', 'manager_general', 'administrateur'].includes(user?.role ?? '');
   const isLogistics = user?.role === 'responsable_logistique'
     || user?.role === 'responsable_operations_pays'
     || user?.role === 'manager_general'
@@ -181,8 +178,8 @@ const Orders = () => {
         return;
       }
     }
-    if (needsLocality && (!newLocality.region || !newLocality.canton)) {
-      toast({ title: 'Localité requise', description: 'Sélectionnez au moins la région et le canton.', variant: 'destructive' });
+    if (needsLocality && !newLocality.canton) {
+      toast({ title: 'Canton requis', description: 'Sélectionnez le canton de votre zone d\'intervention.', variant: 'destructive' });
       return;
     }
     const { data: order, error } = await supabase.from('orders').insert({
@@ -196,12 +193,26 @@ const Orders = () => {
     if (error || !order) { toast({ title: 'Erreur', description: error?.message || 'Erreur création', variant: 'destructive' }); return; }
     const { error: itemsError } = await supabase.from('order_items').insert(itemsToInsert.map(i => ({ ...i, order_id: order.id })));
     if (itemsError) { toast({ title: 'Erreur articles', description: itemsError.message, variant: 'destructive' }); return; }
-    toast({ title: 'Commande envoyée', description: `${orderNumber} — En attente de validation par le DO puis le Responsable Ventes.` });
+    const mustPayNow = !!user && ['point_de_vente', 'client_grossiste'].includes(user.role);
+    toast({
+      title: 'Commande créée',
+      description: mustPayNow
+        ? `${orderNumber} — Procédez au paiement pour finaliser votre commande.`
+        : `${orderNumber} — En attente de validation par le DO puis le Responsable Ventes.`,
+    });
     setNewOrderOpen(false);
     setNewClient('');
     setNewLocality({});
     setNewItems([{ product_id: '', quantity: 1 }]);
     await fetchOrders();
+
+    // PDV et grossiste : ouvrir le popup paiement immédiatement
+    if (mustPayNow) {
+      setPayOrder({ ...(order as any), order_items: [] } as OrderWithItems);
+      setPayOperator('orange');
+      setPayPhone('');
+      setPayRef('');
+    }
   };
 
   const handleValidateAsDO = async (order: OrderWithItems) => {
@@ -387,22 +398,21 @@ const Orders = () => {
                 ))}
                 <Button variant="outline" size="sm" onClick={() => setNewItems([...newItems, { product_id: '', quantity: 1 }])}><Plus className="mr-1 h-3 w-3" /> Ajouter un article</Button>
               </div>
-              {needsLocality && (
+              {needsLocality && user && (
                 <div className="space-y-2">
-                  <Label>Localité d'intervention {user?.role === 'commercial_terrain' && <span className="text-xs text-muted-foreground">(parmi vos zones affectées)</span>}</Label>
-                  <LocalitySelector
-                    paysId="tg"
-                    zones={user?.role === 'commercial_terrain' ? myZones : []}
+                  <Label>Localité d'intervention <span className="text-xs text-muted-foreground">(canton et localité)</span></Label>
+                  <CommercialTerrainLocalitySelector
+                    paysId={user.paysId || 'tg'}
+                    userId={user.id}
                     value={newLocality}
                     onChange={setNewLocality}
-                    compact
                   />
                 </div>
               )}
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setNewOrderOpen(false)}>Annuler</Button>
-              <Button className="gradient-primary" onClick={handleCreateOrder} disabled={(!isSelfOrderer && !newClient) || (isSelfOrderer && !selfClientName) || newItems.some(i => !i.product_id)}>Créer</Button>
+              <Button className="gradient-primary" onClick={handleCreateOrder} disabled={(!isSelfOrderer && !newClient) || (isSelfOrderer && !selfClientName) || newItems.some(i => !i.product_id) || (needsLocality && !newLocality.canton)}>Créer</Button>
             </DialogFooter>
           </DialogContent>
         </Dialog>
@@ -468,6 +478,7 @@ const Orders = () => {
           {loading ? (
             <div className="text-center py-8 text-muted-foreground">Chargement...</div>
           ) : (
+            <div className="overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -534,6 +545,7 @@ const Orders = () => {
                 })}
               </TableBody>
             </Table>
+            </div>
           )}
           {!loading && filteredOrders.length === 0 && (
             <div className="text-center py-8 text-muted-foreground">
@@ -640,9 +652,15 @@ const Orders = () => {
                 )}
 
                 {/* Action client : payer (si paiement non encore soumis) */}
-                {((isPayBeforeDelivery && ['validee_ventes','en_preparation'].includes(selectedOrder.status))
-                  || (isDeliverBeforePay && selectedOrder.status === 'livree'))
-                  && selectedOrder.payment_status === 'en_attente' && (
+                {isPayBeforeDelivery
+                  && selectedOrder.payment_status === 'en_attente'
+                  && !['livree', 'annulee'].includes(selectedOrder.status)
+                  && (
+                    // PDV et grossiste : peuvent payer dès la création
+                    ['point_de_vente', 'client_grossiste'].includes(user?.role ?? '')
+                    // commercial_terrain / boutique : seulement après validation ventes
+                    || ['validee_ventes', 'en_preparation'].includes(selectedOrder.status)
+                  ) && (
                   <Button className="w-full gradient-primary" onClick={() => {
                     setPayOrder(selectedOrder);
                     setPayOperator('orange'); setPayPhone(''); setPayRef('');

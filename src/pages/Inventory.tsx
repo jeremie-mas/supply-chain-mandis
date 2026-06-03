@@ -29,6 +29,10 @@ interface MovementWithProduct extends MovementRow {
   products: ProductRow;
 }
 
+type ReceivedItem = { product_id: string; product_name: string; quantity: number };
+
+const SELF_ORDERER_ROLES = ['commercial_terrain', 'boutique', 'point_de_vente', 'client_grossiste', 'client_direct'];
+
 const Inventory = () => {
   const { selectedPaysId, user } = useAuth();
   const { toast } = useToast();
@@ -38,6 +42,9 @@ const Inventory = () => {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
+
+  const isSelfOrderer = !!user && SELF_ORDERER_ROLES.includes(user.role);
+  const [receivedStock, setReceivedStock] = useState<ReceivedItem[]>([]);
   const [movementOpen, setMovementOpen] = useState(false);
   const [mvtProduct, setMvtProduct] = useState('');
   const [mvtType, setMvtType] = useState<'entree' | 'sortie'>('entree');
@@ -61,7 +68,31 @@ const Inventory = () => {
     setLoading(false);
   };
 
-  useEffect(() => { fetchData(); }, [selectedPaysId]);
+  const fetchReceivedStock = async () => {
+    if (!user) return;
+    setLoading(true);
+    const { data: orders } = await supabase
+      .from('orders')
+      .select('id, order_items(product_id, product_name, quantity)')
+      .eq('created_by', user.id)
+      .eq('status', 'livree')
+      .eq('delivery_confirmation_status', 'conforme');
+    const map = new Map<string, ReceivedItem>();
+    for (const o of (orders || [])) {
+      for (const item of ((o as any).order_items || [])) {
+        const prev = map.get(item.product_id);
+        if (prev) prev.quantity += item.quantity;
+        else map.set(item.product_id, { product_id: item.product_id, product_name: item.product_name, quantity: item.quantity });
+      }
+    }
+    setReceivedStock(Array.from(map.values()));
+    setLoading(false);
+  };
+
+  useEffect(() => {
+    if (isSelfOrderer) fetchReceivedStock();
+    else fetchData();
+  }, [selectedPaysId, user?.id]);
 
   // Realtime subscription for stock changes
   useEffect(() => {
@@ -134,6 +165,52 @@ const Inventory = () => {
     fetchData();
   };
 
+  // ── Vue self-orderer : stock reçu sur livraisons confirmées ─────────────
+  if (isSelfOrderer) {
+    return (
+      <div className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">Mon Stock</h1>
+          <p className="text-muted-foreground">Articles reçus suite aux livraisons confirmées</p>
+        </div>
+
+        {loading ? (
+          <Card><CardContent className="text-center py-10 text-muted-foreground">Chargement...</CardContent></Card>
+        ) : receivedStock.length === 0 ? (
+          <Card>
+            <CardContent className="text-center py-14 text-muted-foreground">
+              <Package className="h-12 w-12 mx-auto mb-3 opacity-40" />
+              <p>Aucune livraison confirmée pour le moment.</p>
+              <p className="text-xs mt-1">Votre stock apparaîtra ici après confirmation d'une livraison.</p>
+            </CardContent>
+          </Card>
+        ) : (
+          <Card>
+            <CardContent className="p-0 overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Produit</TableHead>
+                    <TableHead className="text-right">Qté reçue</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {receivedStock.map(item => (
+                    <TableRow key={item.product_id}>
+                      <TableCell className="font-medium">{item.product_name}</TableCell>
+                      <TableCell className="text-right font-bold text-lg">{item.quantity}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
+        )}
+      </div>
+    );
+  }
+  // ── Fin vue self-orderer ─────────────────────────────────────────────────
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
@@ -200,7 +277,7 @@ const Inventory = () => {
       </div>
 
       {/* Stats */}
-      <div className="grid gap-4 md:grid-cols-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {v('kpi_references') && <Card><CardContent className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-blue-500/10"><Package className="h-5 w-5 text-blue-500" /></div>
           <div><p className="text-2xl font-bold">{stockItems.length}</p><p className="text-sm text-muted-foreground">Références</p></div>
@@ -253,6 +330,7 @@ const Inventory = () => {
               {loading ? (
                 <div className="text-center py-8 text-muted-foreground">Chargement...</div>
               ) : (
+                <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -289,6 +367,7 @@ const Inventory = () => {
                     })}
                   </TableBody>
                 </Table>
+                </div>
               )}
             </div>
           </Card>
@@ -298,6 +377,7 @@ const Inventory = () => {
         <TabsContent value="movements">
           <Card>
             <div className="p-6">
+              <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -336,6 +416,7 @@ const Inventory = () => {
                   ))}
                 </TableBody>
               </Table>
+              </div>
               {movements.length === 0 && <div className="text-center py-8 text-muted-foreground">Aucun mouvement enregistré.</div>}
             </div>
           </Card>
