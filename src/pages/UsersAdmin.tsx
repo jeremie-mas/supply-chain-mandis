@@ -41,7 +41,7 @@ interface AdminUser {
   paysId: string | null;
 }
 
-const GLOBAL_ROLES: UserRole[] = ['manager_general', 'directeur_operations'];
+const GLOBAL_ROLES: UserRole[] = ['administrateur', 'manager_general', 'directeur_operations'];
 const CLIENT_ROLES: UserRole[] = ['client_grossiste','point_de_vente','commercial_terrain','boutique','client_direct'];
 
 const UsersAdmin = () => {

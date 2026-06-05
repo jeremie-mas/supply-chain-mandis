@@ -84,13 +84,13 @@ const menuItems: MenuItem[] = [
   { title: 'Livraisons', url: '/dashboard/deliveries', icon: Truck, moduleKey: 'deliveries', roles: 'all' },
   { title: 'Paiements', url: '/dashboard/payments', icon: Wallet, moduleKey: 'payments', roles: 'all' },
   { title: 'Documents', url: '/dashboard/documents', icon: FileText, moduleKey: 'documents', roles: 'all' },
-  { title: 'Abonnements', url: '/dashboard/subscriptions', icon: Tv, moduleKey: 'subscriptions', roles: ['point_de_vente','boutique','commercial_terrain','vendeur','manager_general','directeur_operations','responsable_ventes','responsable_operations_pays','administrateur'] },
+  { title: 'Abonnements', url: '/dashboard/subscriptions', icon: Tv, moduleKey: 'subscriptions', roles: ['point_de_vente','boutique','commercial_terrain','vendeur','manager_general','directeur_operations','responsable_ventes','responsable_operations_pays','responsable_regional','administrateur'] },
   { title: 'Rapports', url: '/dashboard/reports', icon: BarChart3, moduleKey: 'reports', roles: 'all' },
-  { title: 'Assistant IA', url: '/dashboard/assistant', icon: Sparkles, roles: ['manager_general', 'directeur_operations', 'administrateur', 'responsable_operations_pays', 'responsable_ventes', 'comptable', 'responsable_logistique'] },
+  { title: 'Assistant IA', url: '/dashboard/assistant', icon: Sparkles, roles: ['manager_general', 'directeur_operations', 'administrateur', 'responsable_operations_pays', 'responsable_regional', 'responsable_ventes', 'comptable', 'responsable_logistique'] },
 ];
 
 const settingsItems: MenuItem[] = [
-  { title: 'Historique', url: '/dashboard/activity', icon: History, moduleKey: 'activity', roles: ['manager_general', 'directeur_operations', 'administrateur', 'responsable_operations_pays'] },
+  { title: 'Historique', url: '/dashboard/activity', icon: History, moduleKey: 'activity', roles: ['manager_general', 'directeur_operations', 'administrateur', 'responsable_operations_pays', 'responsable_regional'] },
   { title: 'Paramètres', url: '/dashboard/settings', icon: Settings, moduleKey: 'settings', roles: ['manager_general', 'directeur_operations', 'administrateur'] },
 ];
 

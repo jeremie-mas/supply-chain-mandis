@@ -43,43 +43,43 @@ const SEV_STYLES: Record<Severity, { badge: string; ring: string; label: string 
 
 // Permissions: who can see/act on each kind of anomaly
 const KIND_ROLES: Record<AnomalyKind, UserRole[]> = {
-  low_stock:        ['manager_general', 'directeur_operations', 'responsable_operations_pays', 'responsable_logistique'],
-  pending_payment:  ['manager_general', 'directeur_operations', 'responsable_operations_pays', 'comptable', 'responsable_ventes'],
-  late_delivery:    ['manager_general', 'directeur_operations', 'responsable_operations_pays', 'responsable_logistique', 'responsable_ventes'],
-  stale_order:      ['manager_general', 'directeur_operations', 'responsable_operations_pays', 'responsable_ventes'],
+  low_stock:        ['administrateur', 'manager_general', 'directeur_operations', 'responsable_operations_pays', 'responsable_regional', 'responsable_logistique'],
+  pending_payment:  ['administrateur', 'manager_general', 'directeur_operations', 'responsable_operations_pays', 'responsable_regional', 'comptable', 'responsable_ventes'],
+  late_delivery:    ['administrateur', 'manager_general', 'directeur_operations', 'responsable_operations_pays', 'responsable_regional', 'responsable_logistique', 'responsable_ventes'],
+  stale_order:      ['administrateur', 'manager_general', 'directeur_operations', 'responsable_operations_pays', 'responsable_regional', 'responsable_ventes'],
 };
 
-const GLOBAL_ROLES: UserRole[] = ['manager_general', 'directeur_operations', 'comptable'];
+const GLOBAL_ROLES: UserRole[] = ['administrateur', 'manager_general', 'directeur_operations', 'comptable'];
 
 const stepsFor = (kind: AnomalyKind, role: UserRole, ctx: Record<string, any>): NextStep[] => {
   const steps: NextStep[] = [];
   if (kind === 'low_stock') {
-    if (['manager_general', 'directeur_operations', 'responsable_logistique', 'responsable_operations_pays'].includes(role)) {
+    if (['administrateur', 'manager_general', 'directeur_operations', 'responsable_logistique', 'responsable_operations_pays'].includes(role)) {
       steps.push({ label: 'Réapprovisionner ce produit', to: '/dashboard/inventory', primary: true, hint: 'Créer une entrée de stock' });
       steps.push({ label: "Ajuster le seuil minimum", to: '/dashboard/inventory', hint: 'Si la consommation a changé' });
     }
     steps.push({ label: 'Voir l\'historique des mouvements', to: '/dashboard/inventory' });
   }
   if (kind === 'pending_payment') {
-    if (['comptable', 'manager_general', 'directeur_operations', 'responsable_operations_pays'].includes(role)) {
+    if (['comptable', 'administrateur', 'manager_general', 'directeur_operations', 'responsable_operations_pays'].includes(role)) {
       steps.push({ label: 'Enregistrer le paiement reçu', to: '/dashboard/payments', primary: true });
     }
-    if (['responsable_ventes', 'manager_general', 'directeur_operations', 'responsable_operations_pays'].includes(role)) {
+    if (['responsable_ventes', 'administrateur', 'manager_general', 'directeur_operations', 'responsable_operations_pays', 'responsable_regional'].includes(role)) {
       steps.push({ label: 'Relancer le client', hint: 'Envoyer un rappel par email ou téléphone' });
     }
     steps.push({ label: 'Ouvrir la commande', to: '/dashboard/orders' });
   }
   if (kind === 'late_delivery') {
-    if (['responsable_logistique', 'manager_general', 'directeur_operations', 'responsable_operations_pays'].includes(role)) {
+    if (['responsable_logistique', 'administrateur', 'manager_general', 'directeur_operations', 'responsable_operations_pays'].includes(role)) {
       steps.push({ label: 'Planifier / replanifier la livraison', to: '/dashboard/deliveries', primary: true });
     }
-    if (['responsable_ventes', 'manager_general', 'directeur_operations', 'responsable_operations_pays'].includes(role)) {
+    if (['responsable_ventes', 'administrateur', 'manager_general', 'directeur_operations', 'responsable_operations_pays', 'responsable_regional'].includes(role)) {
       steps.push({ label: 'Prévenir le client du retard', hint: 'Communiquer la nouvelle date estimée' });
     }
     steps.push({ label: 'Voir la commande', to: '/dashboard/orders' });
   }
   if (kind === 'stale_order') {
-    if (['responsable_ventes', 'manager_general', 'directeur_operations', 'responsable_operations_pays'].includes(role)) {
+    if (['responsable_ventes', 'administrateur', 'manager_general', 'directeur_operations', 'responsable_operations_pays', 'responsable_regional'].includes(role)) {
       steps.push({ label: 'Valider ou annuler la commande', to: '/dashboard/orders', primary: true });
     }
     steps.push({ label: 'Vérifier la disponibilité du stock', to: '/dashboard/inventory' });

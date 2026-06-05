@@ -838,6 +838,7 @@ export type Database = {
         | "manager_general"
         | "directeur_operations"
         | "responsable_operations_pays"
+        | "responsable_regional"
         | "responsable_ventes"
         | "comptable"
         | "responsable_logistique"
@@ -979,6 +980,7 @@ export const Constants = {
         "manager_general",
         "directeur_operations",
         "responsable_operations_pays",
+        "responsable_regional",
         "responsable_ventes",
         "comptable",
         "responsable_logistique",

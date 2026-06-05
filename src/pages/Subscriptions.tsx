@@ -50,7 +50,7 @@ export default function Subscriptions() {
   const { user } = useAuth();
   const role = user?.role;
   const isCreator = ['point_de_vente', 'boutique', 'commercial_terrain', 'vendeur'].includes(role || '');
-  const isValidator = ['manager_general', 'directeur_operations', 'responsable_ventes', 'administrateur'].includes(role || '');
+  const isValidator = ['manager_general', 'directeur_operations', 'responsable_ventes', 'administrateur', 'responsable_regional'].includes(role || '');
   const isOpsCountry = role === 'responsable_operations_pays';
 
   const [rows, setRows] = useState<any[]>([]);
@@ -186,7 +186,7 @@ export default function Subscriptions() {
                               <CheckCircle2 className="h-3.5 w-3.5" /> DO
                             </Button>
                           )}
-                          {(role === 'responsable_ventes' || role === 'manager_general' || role === 'administrateur') && r.status === 'validee_do' && (
+                          {isValidator && r.status === 'validee_do' && (
                             <Button size="sm" onClick={() => handleValidate(r.id, 'validee')}>
                               <CheckCircle2 className="h-3.5 w-3.5" /> Valider
                             </Button>

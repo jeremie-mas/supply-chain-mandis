@@ -20,7 +20,7 @@ import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import {
-  Wallet, Search, CheckCircle, Clock, XCircle, AlertTriangle, Eye, FileText, Download, CreditCard, Receipt, Banknote,
+  Wallet, Search, CheckCircle, Clock, XCircle, AlertTriangle, Eye, FileText, Download, CreditCard, Receipt, Banknote, Upload,
 } from 'lucide-react';
 import { useViewSettings } from '@/hooks/useModuleAccess';
 import { exportPDF } from '@/lib/export-utils';
@@ -134,9 +134,12 @@ const Payments = () => {
 
   // Payment submission (for field users)
   const [payOrder, setPayOrder] = useState<OrderRow | null>(null);
+  const [payTab, setPayTab] = useState<'mobile_money' | 'bordereau'>('mobile_money');
   const [payOperator, setPayOperator] = useState('orange');
   const [payPhone, setPayPhone] = useState('');
   const [payRef, setPayRef] = useState('');
+  const [bordereauFile, setBordereauFile] = useState<File | null>(null);
+  const [bordereauNotes, setBordereauNotes] = useState('');
   const [paySubmitting, setPaySubmitting] = useState(false);
 
   const MOBILE_MONEY_OPERATORS = [
@@ -145,6 +148,15 @@ const Payments = () => {
     { value: 'moov', label: 'Moov Money' },
     { value: 'wave', label: 'Wave' },
   ];
+
+  const resetPayDialog = () => {
+    setPayOrder(null);
+    setPayTab('mobile_money');
+    setPayPhone('');
+    setPayRef('');
+    setBordereauFile(null);
+    setBordereauNotes('');
+  };
 
   const handleSubmitPayment = async () => {
     if (!payOrder || !payPhone.trim() || !payRef.trim()) return;
@@ -160,7 +172,31 @@ const Payments = () => {
     setPaySubmitting(false);
     if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
     toast({ title: 'Paiement soumis', description: 'Le comptable a été notifié pour validation.' });
-    setPayOrder(null);
+    resetPayDialog();
+    loadOrders();
+  };
+
+  const handleSubmitBordereau = async () => {
+    if (!payOrder || !bordereauFile) return;
+    setPaySubmitting(true);
+    const path = `payments/${payOrder.id}-${Date.now()}-${bordereauFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+    const { error: upErr } = await supabase.storage.from('documents').upload(path, bordereauFile, { upsert: false });
+    if (upErr) {
+      setPaySubmitting(false);
+      toast({ title: 'Upload échoué', description: upErr.message, variant: 'destructive' });
+      return;
+    }
+    const { error } = await supabase.from('orders').update({
+      payment_method: 'bordereau',
+      payment_reference: path,
+      payment_submitted_at: new Date().toISOString(),
+      payment_status: 'en_attente_validation',
+      notes: bordereauNotes.trim() || null,
+    } as any).eq('id', payOrder.id);
+    setPaySubmitting(false);
+    if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
+    toast({ title: 'Bordereau soumis', description: 'Le comptable a été notifié pour validation.' });
+    resetPayDialog();
     loadOrders();
   };
 
@@ -317,8 +353,11 @@ const Payments = () => {
   if (isSelfOrderer) {
     const ordersToPayNow = orders.filter(o => {
       const needsPayment = o.payment_status === 'en_attente' || o.payment_status === null;
-      if (isPayBeforeDelivery) return needsPayment && ['validee_ventes', 'en_preparation'].includes(o.status || '');
-      if (isDeliverBeforePay) return needsPayment && o.status === 'livree';
+      if (!needsPayment) return false;
+      // Commercial terrain et boutique : paient après livraison confirmée
+      if (canDeferPayment) return o.status === 'livree';
+      // PDV et grossiste : paient dès la création (avant livraison)
+      if (isPayBeforeDelivery) return !['livree', 'annulee'].includes(o.status || '');
       return false;
     });
     const ordersInValidation = orders.filter(o => o.payment_status === 'en_attente_validation');
@@ -363,7 +402,7 @@ const Payments = () => {
                   <div className="text-right space-y-1">
                     <p className="font-bold text-lg">{formatCFA(o.total)}</p>
                     <button
-                      onClick={() => { setPayOrder(o); setPayOperator('orange'); setPayPhone(''); setPayRef(''); }}
+                      onClick={() => { setPayOrder(o); setPayTab('mobile_money'); setPayPhone(''); setPayRef(''); setBordereauFile(null); setBordereauNotes(''); }}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-colors"
                     >
                       <CreditCard className="h-3.5 w-3.5" /> Payer maintenant
@@ -385,7 +424,12 @@ const Payments = () => {
                   <div className="space-y-0.5">
                     <p className="font-mono font-semibold text-sm">{o.order_number}</p>
                     <p className="text-xs text-muted-foreground">Soumis le {fmtDate(o.payment_submitted_at)}</p>
-                    {o.payment_operator && <p className="text-xs text-muted-foreground capitalize">{o.payment_operator} — {o.payment_phone}</p>}
+                    {o.payment_method === 'mobile_money' && o.payment_operator && (
+                      <p className="text-xs text-muted-foreground capitalize">{o.payment_operator} — {o.payment_phone}</p>
+                    )}
+                    {o.payment_method === 'bordereau' && (
+                      <p className="text-xs text-muted-foreground flex items-center gap-1"><FileText className="h-3 w-3" /> Bordereau soumis</p>
+                    )}
                   </div>
                   <div className="text-right space-y-1">
                     <p className="font-bold">{formatCFA(o.total)}</p>
@@ -429,37 +473,91 @@ const Payments = () => {
           </div>
         )}
 
-        {/* Dialog Mobile Money */}
-        <Dialog open={!!payOrder} onOpenChange={o => !o && setPayOrder(null)}>
-          <DialogContent>
+        {/* Dialog paiement — deux modes */}
+        <Dialog open={!!payOrder} onOpenChange={o => !o && resetPayDialog()}>
+          <DialogContent className="max-w-md">
             <DialogHeader>
-              <DialogTitle className="flex items-center gap-2"><CreditCard className="h-5 w-5 text-primary" /> Paiement Mobile Money</DialogTitle>
+              <DialogTitle className="flex items-center gap-2">
+                <Wallet className="h-5 w-5 text-primary" /> Paiement de la commande
+              </DialogTitle>
               <DialogDescription>
-                Commande {payOrder?.order_number} — Montant : <strong>{payOrder ? formatCFA(payOrder.total) : ''}</strong>
+                {payOrder?.order_number} — <strong>{payOrder ? formatCFA(payOrder.total) : ''}</strong>
+                <br /><span className="text-xs">Choisissez votre mode de paiement</span>
               </DialogDescription>
             </DialogHeader>
-            <div className="grid gap-4 py-2">
-              <div className="space-y-2">
-                <Label>Opérateur</Label>
-                <Select value={payOperator} onValueChange={setPayOperator}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {MOBILE_MONEY_OPERATORS.map(op => <SelectItem key={op.value} value={op.value}>{op.label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>Numéro émetteur</Label>
-                <Input value={payPhone} onChange={e => setPayPhone(e.target.value)} placeholder="+225 07 00 00 00 00" maxLength={20} />
-              </div>
-              <div className="space-y-2">
-                <Label>Référence transaction</Label>
-                <Input value={payRef} onChange={e => setPayRef(e.target.value)} placeholder="Ex. MP260520.1234.A12345" maxLength={64} />
-              </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setPayOrder(null)}>{canDeferPayment ? 'Plus tard' : 'Annuler'}</Button>
-              <Button className="gradient-primary" onClick={handleSubmitPayment} disabled={paySubmitting || !payPhone.trim() || !payRef.trim()}>
+
+            <Tabs value={payTab} onValueChange={(v) => setPayTab(v as 'mobile_money' | 'bordereau')}>
+              <TabsList className="grid grid-cols-2 w-full">
+                <TabsTrigger value="mobile_money">
+                  <CreditCard className="mr-2 h-4 w-4" /> Mobile Money
+                </TabsTrigger>
+                <TabsTrigger value="bordereau">
+                  <Upload className="mr-2 h-4 w-4" /> Bordereau
+                </TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="mobile_money" className="space-y-3 pt-3">
+                <div className="space-y-2">
+                  <Label>Opérateur</Label>
+                  <Select value={payOperator} onValueChange={setPayOperator}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {MOBILE_MONEY_OPERATORS.map(op => <SelectItem key={op.value} value={op.value}>{op.label}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label>Numéro émetteur</Label>
+                  <Input value={payPhone} onChange={e => setPayPhone(e.target.value)} placeholder="+225 07 00 00 00 00" maxLength={20} />
+                </div>
+                <div className="space-y-2">
+                  <Label>Référence transaction</Label>
+                  <Input value={payRef} onChange={e => setPayRef(e.target.value)} placeholder="Ex. MP260520.1234.A12345" maxLength={64} />
+                </div>
+              </TabsContent>
+
+              <TabsContent value="bordereau" className="space-y-3 pt-3">
+                <div className="space-y-2">
+                  <Label className="flex items-center gap-2">
+                    <Upload className="h-4 w-4" /> Fichier bordereau *
+                  </Label>
+                  <Input
+                    type="file"
+                    accept=".pdf,.jpg,.jpeg,.png,.webp"
+                    onChange={e => setBordereauFile(e.target.files?.[0] || null)}
+                  />
+                  {bordereauFile && (
+                    <p className="text-xs text-muted-foreground flex items-center gap-1">
+                      <FileText className="h-3 w-3" /> {bordereauFile.name}
+                    </p>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  <Label>Référence / Notes (optionnel)</Label>
+                  <Textarea
+                    value={bordereauNotes}
+                    onChange={e => setBordereauNotes(e.target.value)}
+                    placeholder="N° bordereau, banque, date de virement..."
+                    maxLength={300}
+                    rows={3}
+                  />
+                </div>
+              </TabsContent>
+            </Tabs>
+
+            <DialogFooter className="mt-2">
+              <Button variant="outline" onClick={resetPayDialog}>
+                {canDeferPayment ? 'Plus tard' : 'Annuler'}
+              </Button>
+              <Button
+                className="gradient-primary"
+                onClick={payTab === 'mobile_money' ? handleSubmitPayment : handleSubmitBordereau}
+                disabled={
+                  paySubmitting ||
+                  (payTab === 'mobile_money' && (!payPhone.trim() || !payRef.trim())) ||
+                  (payTab === 'bordereau' && !bordereauFile)
+                }
+              >
                 {paySubmitting ? 'Envoi…' : 'Soumettre le paiement'}
               </Button>
             </DialogFooter>

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { PAYS_LIST } from '@/types/auth';
 import { supabase } from '@/integrations/supabase/client';
@@ -59,6 +60,7 @@ const MOBILE_MONEY_OPERATORS = [
 const Orders = () => {
   const { selectedPaysId, user } = useAuth();
   const { toast } = useToast();
+  const navigate = useNavigate();
   const { isColumnVisible } = useViewSettings('orders');
   const [orders, setOrders] = useState<OrderWithItems[]>([]);
   const [products, setProducts] = useState<ProductRow[]>([]);
@@ -75,13 +77,6 @@ const Orders = () => {
   const [newLocality, setNewLocality] = useState<LocalityValue>({});
   const needsLocality = user?.role === 'commercial_terrain';
 
-  // Payment popup
-  const [payOrder, setPayOrder] = useState<OrderWithItems | null>(null);
-  const [payOperator, setPayOperator] = useState('orange');
-  const [payPhone, setPayPhone] = useState('');
-  const [payRef, setPayRef] = useState('');
-  const [paySubmitting, setPaySubmitting] = useState(false);
-
   // Comptable validation
   const [validatePay, setValidatePay] = useState<OrderWithItems | null>(null);
 
@@ -97,12 +92,9 @@ const Orders = () => {
   const canDeferPayment = CAN_DEFER_PAYMENT_ROLES.includes(user?.role as any);
   const isComptable = user?.role === 'comptable';
   const isSelfOrderer = isPayBeforeDelivery || isDeliverBeforePay;
-  const isDO = ['directeur_operations', 'manager_general', 'administrateur'].includes(user?.role ?? '');
-  const isRespVentes = ['responsable_ventes', 'manager_general', 'administrateur'].includes(user?.role ?? '');
-  const isLogistics = user?.role === 'responsable_logistique'
-    || user?.role === 'responsable_operations_pays'
-    || user?.role === 'manager_general'
-    || user?.role === 'directeur_operations';
+  const isDO = ['directeur_operations', 'manager_general', 'administrateur', 'responsable_regional'].includes(user?.role ?? '');
+  const isRespVentes = ['responsable_ventes', 'manager_general', 'administrateur', 'responsable_regional'].includes(user?.role ?? '');
+  const isLogistics = ['responsable_logistique', 'responsable_operations_pays', 'manager_general', 'directeur_operations', 'administrateur'].includes(user?.role ?? '');
   const selfClientName = user ? (`${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email || '') : '';
   const selfClientType: 'grossiste' | 'boutique' = user?.role === 'client_grossiste' ? 'grossiste' : 'boutique';
 
@@ -193,11 +185,11 @@ const Orders = () => {
     if (error || !order) { toast({ title: 'Erreur', description: error?.message || 'Erreur création', variant: 'destructive' }); return; }
     const { error: itemsError } = await supabase.from('order_items').insert(itemsToInsert.map(i => ({ ...i, order_id: order.id })));
     if (itemsError) { toast({ title: 'Erreur articles', description: itemsError.message, variant: 'destructive' }); return; }
-    const mustPayNow = !!user && ['point_de_vente', 'client_grossiste'].includes(user.role);
+    const redirectToPayments = !!user && ['point_de_vente', 'client_grossiste'].includes(user.role);
     toast({
       title: 'Commande créée',
-      description: mustPayNow
-        ? `${orderNumber} — Procédez au paiement pour finaliser votre commande.`
+      description: redirectToPayments
+        ? `${orderNumber} — Procédez au paiement dans le module Paiements.`
         : `${orderNumber} — En attente de validation par le DO puis le Responsable Ventes.`,
     });
     setNewOrderOpen(false);
@@ -206,12 +198,9 @@ const Orders = () => {
     setNewItems([{ product_id: '', quantity: 1 }]);
     await fetchOrders();
 
-    // PDV et grossiste : ouvrir le popup paiement immédiatement
-    if (mustPayNow) {
-      setPayOrder({ ...(order as any), order_items: [] } as OrderWithItems);
-      setPayOperator('orange');
-      setPayPhone('');
-      setPayRef('');
+    // PDV et grossiste : redirection vers module Paiements
+    if (redirectToPayments) {
+      navigate('/dashboard/payments');
     }
   };
 
@@ -241,24 +230,6 @@ const Orders = () => {
     setSelectedOrder(null); fetchOrders();
   };
 
-  // Soumission paiement Mobile Money (client)
-  const handleSubmitPayment = async () => {
-    if (!payOrder || !payPhone.trim() || !payRef.trim()) return;
-    setPaySubmitting(true);
-    const { error } = await supabase.from('orders').update({
-      payment_method: 'mobile_money',
-      payment_operator: payOperator,
-      payment_phone: payPhone.trim(),
-      payment_reference: payRef.trim(),
-      payment_submitted_at: new Date().toISOString(),
-      payment_status: 'en_attente_validation',
-    }).eq('id', payOrder.id);
-    setPaySubmitting(false);
-    if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
-    toast({ title: 'Paiement soumis', description: 'Le comptable a été notifié pour validation.' });
-    setPayOrder(null);
-    fetchOrders();
-  };
 
   // Validation comptable
   const handleValidatePayment = async (order: OrderWithItems) => {
@@ -318,21 +289,12 @@ const Orders = () => {
       title: confirmStatus === 'conforme' ? 'Livraison confirmée' : 'Litige enregistré',
       description: confirmStatus === 'conforme' ? 'Merci d\'avoir confirmé la réception.' : 'Notre équipe va vous recontacter.',
     });
-    const wasDeliverBeforePay = isDeliverBeforePay && confirmStatus === 'conforme';
-    const orderForPay = confirmOrder;
     setConfirmOrder(null);
     setSelectedOrder(null);
     setConfirmNote('');
     setConfirmPhoto(null);
     setConfirmStatus('conforme');
     fetchOrders();
-    // Enchaîner sur le paiement pour les rôles livraison-avant-paiement
-    if (wasDeliverBeforePay && orderForPay) {
-      setPayOrder({ ...orderForPay, status: 'livree' } as OrderWithItems);
-      setPayOperator('orange');
-      setPayPhone('');
-      setPayRef('');
-    }
   };
 
   const v = isColumnVisible;
@@ -652,19 +614,15 @@ const Orders = () => {
                 )}
 
                 {/* Action client : payer (si paiement non encore soumis) */}
+                {/* Bouton paiement → redirection vers module Paiements */}
                 {isPayBeforeDelivery
                   && selectedOrder.payment_status === 'en_attente'
                   && !['livree', 'annulee'].includes(selectedOrder.status)
                   && (
-                    // PDV et grossiste : peuvent payer dès la création
                     ['point_de_vente', 'client_grossiste'].includes(user?.role ?? '')
-                    // commercial_terrain / boutique : seulement après validation ventes
                     || ['validee_ventes', 'en_preparation'].includes(selectedOrder.status)
                   ) && (
-                  <Button className="w-full gradient-primary" onClick={() => {
-                    setPayOrder(selectedOrder);
-                    setPayOperator('orange'); setPayPhone(''); setPayRef('');
-                  }}>
+                  <Button className="w-full gradient-primary" onClick={() => navigate('/dashboard/payments')}>
                     <CreditCard className="mr-2 h-4 w-4" /> Payer maintenant
                   </Button>
                 )}
@@ -693,45 +651,6 @@ const Orders = () => {
         </SheetContent>
       </Sheet>
 
-      {/* Pop-up paiement Mobile Money */}
-      <Dialog open={!!payOrder} onOpenChange={(o) => !o && setPayOrder(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2"><CreditCard className="h-5 w-5 text-primary" /> Paiement Mobile Money</DialogTitle>
-            <DialogDescription>
-              Commande {payOrder?.order_number} — Montant : <strong>{payOrder ? formatCFA(payOrder.total) : ''}</strong>.
-              Le comptable validera la transaction avant le déclenchement de la livraison.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="grid gap-4 py-2">
-            <div className="space-y-2">
-              <Label>Opérateur</Label>
-              <Select value={payOperator} onValueChange={setPayOperator}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {MOBILE_MONEY_OPERATORS.map(op => <SelectItem key={op.value} value={op.value}>{op.label}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Numéro émetteur</Label>
-              <Input value={payPhone} onChange={e => setPayPhone(e.target.value)} placeholder="+225 07 00 00 00 00" maxLength={20} />
-            </div>
-            <div className="space-y-2">
-              <Label>Référence transaction</Label>
-              <Input value={payRef} onChange={e => setPayRef(e.target.value)} placeholder="Ex. MP260520.1234.A12345" maxLength={64} />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setPayOrder(null)}>
-              {canDeferPayment ? 'Plus tard' : 'Annuler'}
-            </Button>
-            <Button className="gradient-primary" onClick={handleSubmitPayment} disabled={paySubmitting || !payPhone.trim() || !payRef.trim()}>
-              {paySubmitting ? 'Envoi…' : 'Soumettre le paiement'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       {/* Pop-up validation comptable */}
       <Dialog open={!!validatePay} onOpenChange={(o) => !o && setValidatePay(null)}>

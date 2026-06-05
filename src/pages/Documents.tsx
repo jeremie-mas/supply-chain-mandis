@@ -144,7 +144,7 @@ const Documents = () => {
     }
   };
 
-  const isAdmin = user && ['manager_general', 'directeur_operations'].includes(user.role);
+  const isAdmin = user && ['administrateur', 'manager_general', 'directeur_operations'].includes(user.role);
   const canUpload = user && !['vendeur', 'client_grossiste', 'client_direct'].includes(user.role);
 
   return (

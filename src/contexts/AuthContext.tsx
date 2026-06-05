@@ -56,7 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [selectedPaysId, setSelectedPaysId] = useState<string>('all');
 
-  const canAccessAllCountries = !!user && ['manager_general', 'directeur_operations'].includes(user.role);
+  const canAccessAllCountries = !!user && ['manager_general', 'directeur_operations', 'administrateur'].includes(user.role);
 
   useEffect(() => {
     // Set up auth state listener FIRST
@@ -67,7 +67,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const profile = await fetchUserProfile(session.user.id);
           if (profile) {
             setUser(profile);
-            if (profile.paysId && !['manager_general', 'directeur_operations'].includes(profile.role)) {
+            if (profile.paysId && !['manager_general', 'directeur_operations', 'administrateur'].includes(profile.role)) {
               setSelectedPaysId(profile.paysId);
             }
           }
@@ -86,7 +86,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const profile = await fetchUserProfile(session.user.id);
         if (profile) {
           setUser(profile);
-          if (profile.paysId && !['manager_general', 'directeur_operations'].includes(profile.role)) {
+          if (profile.paysId && !['manager_general', 'directeur_operations', 'administrateur'].includes(profile.role)) {
             setSelectedPaysId(profile.paysId);
           }
         }

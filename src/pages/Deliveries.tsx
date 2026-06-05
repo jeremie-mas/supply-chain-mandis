@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { useViewSettings } from '@/hooks/useModuleAccess';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
-import { DELIVER_BEFORE_PAY_ROLES, PAY_BEFORE_DELIVERY_ROLES, CAN_DEFER_PAYMENT_ROLES } from '@/lib/orderFlow';
+import { CAN_DEFER_PAYMENT_ROLES } from '@/lib/orderFlow';
 import { PAYS_LIST } from '@/types/auth';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -22,8 +23,8 @@ import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Progress } from '@/components/ui/progress';
 import {
-  Truck, Search, Plus, MapPin, Clock, CheckCircle2, Package, AlertTriangle, User, Phone, Calendar,
-  CreditCard, Upload, CheckCircle, XCircle, Send,
+  Truck, MapPin, CheckCircle2, Package, AlertTriangle,
+  CheckCircle, Send, Upload,
 } from 'lucide-react';
 import { Textarea } from '@/components/ui/textarea';
 import { Separator } from '@/components/ui/separator';
@@ -129,9 +130,9 @@ const Deliveries = () => {
   const [statusFilter, setStatusFilter] = useState('all');
   const [selectedDelivery, setSelectedDelivery] = useState<Delivery | null>(null);
 
+  const navigate = useNavigate();
   const isSelfOrderer = !!user && ['client_grossiste', 'point_de_vente', 'commercial_terrain', 'boutique'].includes(user.role);
   const isLogistiqueManager = user?.role === 'responsable_logistique';
-  const isDeliverBeforePay = !!user && DELIVER_BEFORE_PAY_ROLES.includes(user.role as any);
   const canDeferPayment = !!user && CAN_DEFER_PAYMENT_ROLES.includes(user.role as any);
 
   // Field user: real orders from supabase
@@ -151,13 +152,6 @@ const Deliveries = () => {
   const [confirmNote, setConfirmNote] = useState('');
   const [confirmPhoto, setConfirmPhoto] = useState<File | null>(null);
   const [confirmSubmitting, setConfirmSubmitting] = useState(false);
-
-  // Pay-after-delivery state (deliver-before-pay roles)
-  const [payOrder, setPayOrder] = useState<FieldOrder | null>(null);
-  const [payOperator, setPayOperator] = useState('orange');
-  const [payPhone, setPayPhone] = useState('');
-  const [payRef, setPayRef] = useState('');
-  const [paySubmitting, setPaySubmitting] = useState(false);
 
   const fetchFieldOrders = async () => {
     if (!user) return;
@@ -194,9 +188,9 @@ const Deliveries = () => {
   }, [user?.id]);
 
   useEffect(() => {
-    if (!isLogistiqueManager) return;
+    if (isSelfOrderer) return;
     fetchShipOrders();
-    const ch = supabase.channel('deliveries-logistique')
+    const ch = supabase.channel('deliveries-admin')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, fetchShipOrders)
       .subscribe();
     return () => { supabase.removeChannel(ch); };
@@ -222,33 +216,16 @@ const Deliveries = () => {
     if (confirmStatus === 'conforme') updates.status = 'livree';
     await supabase.from('orders').update(updates).eq('id', confirmOrder.id);
     setConfirmSubmitting(false);
-    const wasDeliverBeforePay = isDeliverBeforePay && confirmStatus === 'conforme';
-    const orderForPay = confirmOrder;
+    const mustPay = canDeferPayment && confirmStatus === 'conforme';
     setConfirmOrder(null);
     setConfirmNote('');
     setConfirmPhoto(null);
     setConfirmStatus('conforme');
     await fetchFieldOrders();
-    if (wasDeliverBeforePay) {
-      setPayOrder({ ...orderForPay, status: 'livree' });
-      setPayOperator('orange'); setPayPhone(''); setPayRef('');
+    // Commercial terrain et boutique : redirection vers module Paiements après livraison
+    if (mustPay) {
+      navigate('/dashboard/payments');
     }
-  };
-
-  const handleSubmitPayment = async () => {
-    if (!payOrder || !payPhone.trim() || !payRef.trim()) return;
-    setPaySubmitting(true);
-    await supabase.from('orders').update({
-      payment_method: 'mobile_money',
-      payment_operator: payOperator,
-      payment_phone: payPhone.trim(),
-      payment_reference: payRef.trim(),
-      payment_submitted_at: new Date().toISOString(),
-      payment_status: 'en_attente_validation',
-    }).eq('id', payOrder.id);
-    setPaySubmitting(false);
-    setPayOrder(null);
-    fetchFieldOrders();
   };
 
   const handleExpedier = async () => {
@@ -385,40 +362,6 @@ const Deliveries = () => {
           </DialogContent>
         </Dialog>
 
-        {/* Dialog paiement après livraison (deliver-before-pay) */}
-        <Dialog open={!!payOrder} onOpenChange={o => !o && setPayOrder(null)}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-2"><CreditCard className="h-5 w-5 text-primary" /> Paiement Mobile Money</DialogTitle>
-              <DialogDescription>Commande {payOrder?.order_number} — Montant : <strong>{payOrder ? formatCFA_del(payOrder.total) : ''}</strong></DialogDescription>
-            </DialogHeader>
-            <div className="grid gap-4 py-2">
-              <div className="space-y-2">
-                <Label>Opérateur</Label>
-                <Select value={payOperator} onValueChange={setPayOperator}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {MOBILE_MONEY_OPERATORS_DEL.map(op => <SelectItem key={op.value} value={op.value}>{op.label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>Numéro émetteur</Label>
-                <Input value={payPhone} onChange={e => setPayPhone(e.target.value)} placeholder="+225 07 00 00 00 00" maxLength={20} />
-              </div>
-              <div className="space-y-2">
-                <Label>Référence transaction</Label>
-                <Input value={payRef} onChange={e => setPayRef(e.target.value)} placeholder="Ex. MP260520.1234.A12345" maxLength={64} />
-              </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setPayOrder(null)}>{canDeferPayment ? 'Plus tard' : 'Annuler'}</Button>
-              <Button className="gradient-primary" onClick={handleSubmitPayment} disabled={paySubmitting || !payPhone.trim() || !payRef.trim()}>
-                {paySubmitting ? 'Envoi…' : 'Soumettre le paiement'}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
       </div>
     );
   }
@@ -645,316 +588,133 @@ const Deliveries = () => {
   }
   // ── Fin vue logistique ─────────────────────────────────────────────────────
 
-  const countryFiltered = mockDeliveries.filter(d => selectedPaysId === 'all' || d.paysId === selectedPaysId);
-  const countryTransporters = mockTransporters.filter(t => selectedPaysId === 'all' || t.paysId === selectedPaysId);
+  // ── Vue administration : livraisons expédiées (lecture seule) ─────────────
+  {
+    const inTransit = shipOrders.filter(o => o.status === 'en_livraison');
+    const delivered = shipOrders.filter(o => o.status === 'livree');
+    const formatLocality = (o: ShipOrder) =>
+      [o.locality_region, o.locality_prefecture, o.locality_name].filter(Boolean).join(' › ') || '—';
 
-  const filtered = countryFiltered.filter(d => {
-    const matchSearch = d.reference.toLowerCase().includes(search.toLowerCase()) || d.clientName.toLowerCase().includes(search.toLowerCase()) || d.transporterName.toLowerCase().includes(search.toLowerCase());
-    const matchStatus = statusFilter === 'all' || d.status === statusFilter;
-    return matchSearch && matchStatus;
-  });
-
-  const stats = {
-    total: countryFiltered.length,
-    enPreparation: countryFiltered.filter(d => d.status === 'en_preparation').length,
-    enTransit: countryFiltered.filter(d => d.status === 'en_transit').length,
-    livrees: countryFiltered.filter(d => d.status === 'livree').length,
-    echouees: countryFiltered.filter(d => d.status === 'echouee' || d.status === 'retour').length,
-  };
-
-  const tauxLivraison = stats.total > 0 ? Math.round((stats.livrees / stats.total) * 100) : 0;
-  const getPaysName = (id: string) => PAYS_LIST.find(p => p.id === id)?.nom || id;
-
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+    return (
+      <div className="space-y-6">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">Gestion des Livraisons</h1>
-          <p className="text-muted-foreground">Suivi en temps réel, transporteurs et statuts</p>
+          <h1 className="text-2xl font-bold text-foreground">Suivi des Livraisons</h1>
+          <p className="text-muted-foreground">Vue d'ensemble des expéditions en cours et des livraisons</p>
         </div>
-        <Dialog>
-          <DialogTrigger asChild>
-            <Button className="gradient-primary">
-              <Plus className="mr-2 h-4 w-4" /> Nouvelle livraison
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-lg">
-            <DialogHeader>
-              <DialogTitle>Créer une livraison</DialogTitle>
-              <DialogDescription>Associer une commande à un transporteur.</DialogDescription>
-            </DialogHeader>
-            <div className="grid gap-4 py-4">
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2"><Label>N° Commande</Label><Input placeholder="CMD-XXX" /></div>
-                <div className="space-y-2"><Label>Date prévue</Label><Input type="date" /></div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2"><Label>Client</Label><Input placeholder="Nom du client" /></div>
-                <div className="space-y-2"><Label>Téléphone</Label><Input placeholder="+225 XX XX XX XX" /></div>
-              </div>
-              <div className="space-y-2"><Label>Adresse de livraison</Label><Input placeholder="Adresse complète" /></div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2"><Label>Nombre de colis</Label><Input type="number" placeholder="1" /></div>
-                <div className="space-y-2"><Label>Poids total</Label><Input placeholder="Ex: 50 kg" /></div>
-              </div>
-              <div className="space-y-2">
-                <Label>Transporteur</Label>
-                <Select>
-                  <SelectTrigger><SelectValue placeholder="Choisir un transporteur" /></SelectTrigger>
-                  <SelectContent>
-                    {countryTransporters.filter(t => t.isAvailable).map(t => (
-                      <SelectItem key={t.id} value={t.id}>{t.name} — {t.vehicule}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline">Annuler</Button>
-              <Button className="gradient-primary">Créer</Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      </div>
 
-      {/* Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-        {v('kpi_total') && <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-blue-500/10"><Truck className="h-5 w-5 text-blue-500" /></div>
-          <div><p className="text-2xl font-bold">{stats.total}</p><p className="text-sm text-muted-foreground">Total</p></div>
-        </CardContent></Card>}
-        {v('kpi_preparation') && <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-amber-500/10"><Package className="h-5 w-5 text-amber-500" /></div>
-          <div><p className="text-2xl font-bold">{stats.enPreparation}</p><p className="text-sm text-muted-foreground">Préparation</p></div>
-        </CardContent></Card>}
-        {v('kpi_transit') && <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-blue-500/10"><Clock className="h-5 w-5 text-blue-500" /></div>
-          <div><p className="text-2xl font-bold">{stats.enTransit}</p><p className="text-sm text-muted-foreground">En transit</p></div>
-        </CardContent></Card>}
-        {v('kpi_livrees') && <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-emerald-500/10"><CheckCircle2 className="h-5 w-5 text-emerald-500" /></div>
-          <div><p className="text-2xl font-bold">{stats.livrees}</p><p className="text-sm text-muted-foreground">Livrées</p></div>
-        </CardContent></Card>}
-        {v('kpi_echouees') && <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-destructive/10"><AlertTriangle className="h-5 w-5 text-destructive" /></div>
-          <div><p className="text-2xl font-bold">{stats.echouees}</p><p className="text-sm text-muted-foreground">Échouées</p></div>
-        </CardContent></Card>}
-      </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <Card><CardContent className="p-4 flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-blue-500/10"><Truck className="h-5 w-5 text-blue-500" /></div>
+            <div><p className="text-xl font-bold">{inTransit.length}</p><p className="text-xs text-muted-foreground">En transit</p></div>
+          </CardContent></Card>
+          <Card><CardContent className="p-4 flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-emerald-500/10"><CheckCircle2 className="h-5 w-5 text-emerald-500" /></div>
+            <div><p className="text-xl font-bold">{delivered.length}</p><p className="text-xs text-muted-foreground">Livrées</p></div>
+          </CardContent></Card>
+        </div>
 
-      {/* Taux de livraison */}
-      <Card>
-        <CardContent className="p-4">
-          <div className="flex items-center justify-between mb-2">
-            <p className="text-sm font-medium">Taux de livraison réussie</p>
-            <p className="text-sm font-bold">{tauxLivraison}%</p>
-          </div>
-          <Progress value={tauxLivraison} className="h-2" />
-        </CardContent>
-      </Card>
+        <Tabs defaultValue="in_transit" className="space-y-4">
+          <TabsList>
+            <TabsTrigger value="in_transit">En transit ({inTransit.length})</TabsTrigger>
+            <TabsTrigger value="delivered">Livrées ({delivered.length})</TabsTrigger>
+          </TabsList>
 
-      <Tabs defaultValue="deliveries" className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="deliveries">Livraisons</TabsTrigger>
-          <TabsTrigger value="transporters">Transporteurs ({countryTransporters.length})</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="deliveries">
-          <Card>
-            <CardHeader>
-              <div className="flex flex-col md:flex-row md:items-center gap-4">
-                <div className="relative flex-1">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input placeholder="Rechercher une livraison..." className="pl-9" value={search} onChange={e => setSearch(e.target.value)} />
-                </div>
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
-                  <SelectTrigger className="w-[200px]"><SelectValue placeholder="Statut" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">Tous les statuts</SelectItem>
-                    {Object.entries(STATUS_CONFIG).map(([key, cfg]) => (
-                      <SelectItem key={key} value={key}>{cfg.label}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </CardHeader>
-            <CardContent>
-              <div className="overflow-x-auto">
-              <Table>
-                 <TableHeader>
-                  <TableRow>
-                    {v('reference') && <TableHead>Référence</TableHead>}
-                    {v('client') && <TableHead>Client</TableHead>}
-                    {v('transporteur') && <TableHead>Transporteur</TableHead>}
-                    {v('destination') && <TableHead>Destination</TableHead>}
-                    {v('pays') && <TableHead>Pays</TableHead>}
-                    {v('colis') && <TableHead>Colis</TableHead>}
-                    {v('date_prevue') && <TableHead>Date prévue</TableHead>}
-                    {v('statut') && <TableHead>Statut</TableHead>}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {filtered.map(d => {
-                    const cfg = STATUS_CONFIG[d.status];
-                    const StatusIcon = cfg.icon;
-                    return (
-                      <TableRow key={d.id} className="cursor-pointer hover:bg-muted/50" onClick={() => setSelectedDelivery(d)}>
-                        {v('reference') && <TableCell className="font-mono text-sm">{d.reference}</TableCell>}
-                        {v('client') && <TableCell>
-                          <div>
-                            <p className="font-medium">{d.clientName}</p>
-                            <p className="text-xs text-muted-foreground">{d.orderId}</p>
-                          </div>
-                        </TableCell>}
-                        {v('transporteur') && <TableCell className="text-sm">{d.transporterName}</TableCell>}
-                        {v('destination') && <TableCell className="text-sm max-w-[200px] truncate">{d.adresseLivraison}</TableCell>}
-                        {v('pays') && <TableCell className="text-sm">{getPaysName(d.paysId)}</TableCell>}
-                        {v('colis') && <TableCell className="text-sm">{d.nombreColis} ({d.poids})</TableCell>}
-                        {v('date_prevue') && <TableCell className="text-sm">{d.datePrevue}</TableCell>}
-                        {v('statut') && <TableCell>
-                          <Badge variant="outline" className={`gap-1 ${cfg.color}`}>
-                            <StatusIcon className="h-3 w-3" />
-                            {cfg.label}
-                          </Badge>
-                        </TableCell>}
+          <TabsContent value="in_transit">
+            <Card>
+              <CardContent className="p-0 overflow-x-auto">
+                {shipLoading ? (
+                  <div className="text-center py-8 text-muted-foreground">Chargement...</div>
+                ) : inTransit.length === 0 ? (
+                  <div className="text-center py-12 text-muted-foreground">
+                    <Truck className="h-12 w-12 mx-auto mb-3 opacity-40" />
+                    <p>Aucune livraison en transit.</p>
+                  </div>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>N° Commande</TableHead>
+                        <TableHead>Client</TableHead>
+                        <TableHead>Localité</TableHead>
+                        <TableHead className="text-right">Montant</TableHead>
+                        <TableHead>Date</TableHead>
+                        <TableHead>Statut</TableHead>
                       </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-              </div>
-              {filtered.length === 0 && (
-                <div className="text-center py-8 text-muted-foreground">
-                  <Truck className="h-12 w-12 mx-auto mb-3 opacity-50" />
-                  <p>Aucune livraison trouvée.</p>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
+                    </TableHeader>
+                    <TableBody>
+                      {inTransit.map(o => (
+                        <TableRow key={o.id}>
+                          <TableCell className="font-mono font-semibold text-sm">{o.order_number}</TableCell>
+                          <TableCell className="font-medium">{o.client}</TableCell>
+                          <TableCell className="text-sm text-muted-foreground">{formatLocality(o)}</TableCell>
+                          <TableCell className="text-right font-semibold">{formatCFA_del(o.total)}</TableCell>
+                          <TableCell className="text-sm text-muted-foreground">
+                            {new Date(o.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="outline" className="bg-blue-500/10 text-blue-600 border-blue-200 text-xs">
+                              En transit
+                            </Badge>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
 
-        <TabsContent value="transporters">
-          <Card>
-            <CardHeader>
-              <CardTitle>Transporteurs</CardTitle>
-              <CardDescription>Liste des transporteurs par pays</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Transporteur</TableHead>
-                    <TableHead>Téléphone</TableHead>
-                    <TableHead>Véhicule</TableHead>
-                    <TableHead>Pays</TableHead>
-                    <TableHead>Disponibilité</TableHead>
-                    <TableHead>Livraisons actives</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {countryTransporters.map(t => {
-                    const activeLivraisons = countryFiltered.filter(d => d.transporterId === t.id && ['en_preparation', 'en_transit'].includes(d.status)).length;
-                    return (
-                      <TableRow key={t.id}>
-                        <TableCell className="font-medium">{t.name}</TableCell>
-                        <TableCell className="text-sm">{t.phone}</TableCell>
-                        <TableCell className="text-sm">{t.vehicule}</TableCell>
-                        <TableCell className="text-sm">{getPaysName(t.paysId)}</TableCell>
-                        <TableCell>
-                          <Badge variant={t.isAvailable ? 'default' : 'secondary'}>
-                            {t.isAvailable ? 'Disponible' : 'Occupé'}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="text-sm font-semibold">{activeLivraisons}</TableCell>
+          <TabsContent value="delivered">
+            <Card>
+              <CardContent className="p-0 overflow-x-auto">
+                {delivered.length === 0 ? (
+                  <div className="text-center py-12 text-muted-foreground">
+                    <CheckCircle2 className="h-12 w-12 mx-auto mb-3 opacity-40" />
+                    <p>Aucune livraison confirmée.</p>
+                  </div>
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>N° Commande</TableHead>
+                        <TableHead>Client</TableHead>
+                        <TableHead>Localité</TableHead>
+                        <TableHead className="text-right">Montant</TableHead>
+                        <TableHead>Date</TableHead>
+                        <TableHead>Statut</TableHead>
                       </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
-
-      {/* Delivery detail dialog */}
-      <Dialog open={!!selectedDelivery} onOpenChange={open => !open && setSelectedDelivery(null)}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Truck className="h-5 w-5" /> {selectedDelivery?.reference}
-            </DialogTitle>
-            <DialogDescription>Commande {selectedDelivery?.orderId} • {selectedDelivery && getPaysName(selectedDelivery.paysId)}</DialogDescription>
-          </DialogHeader>
-          {selectedDelivery && (
-            <div className="space-y-4">
-              {/* Status */}
-              <div className="flex items-center gap-2">
-                {(() => { const cfg = STATUS_CONFIG[selectedDelivery.status]; const Icon = cfg.icon; return <Badge variant="outline" className={`gap-1 text-sm ${cfg.color}`}><Icon className="h-4 w-4" />{cfg.label}</Badge>; })()}
-              </div>
-
-              {/* Timeline */}
-              <div className="space-y-3">
-                <div className="flex items-center gap-3">
-                  <Calendar className="h-4 w-4 text-muted-foreground" />
-                  <div>
-                    <p className="text-xs text-muted-foreground">Date prévue</p>
-                    <p className="text-sm font-medium">{selectedDelivery.datePrevue}</p>
-                  </div>
-                </div>
-                {selectedDelivery.dateExpedition && (
-                  <div className="flex items-center gap-3">
-                    <Truck className="h-4 w-4 text-blue-500" />
-                    <div>
-                      <p className="text-xs text-muted-foreground">Expédié le</p>
-                      <p className="text-sm font-medium">{selectedDelivery.dateExpedition}</p>
-                    </div>
-                  </div>
+                    </TableHeader>
+                    <TableBody>
+                      {delivered.map(o => (
+                        <TableRow key={o.id}>
+                          <TableCell className="font-mono font-semibold text-sm">{o.order_number}</TableCell>
+                          <TableCell className="font-medium">{o.client}</TableCell>
+                          <TableCell className="text-sm text-muted-foreground">{formatLocality(o)}</TableCell>
+                          <TableCell className="text-right font-semibold">{formatCFA_del(o.total)}</TableCell>
+                          <TableCell className="text-sm text-muted-foreground">
+                            {new Date(o.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant="outline" className="bg-emerald-500/10 text-emerald-600 border-emerald-200 text-xs">
+                              Livrée
+                            </Badge>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
                 )}
-                {selectedDelivery.dateLivraison && (
-                  <div className="flex items-center gap-3">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                    <div>
-                      <p className="text-xs text-muted-foreground">Livré le</p>
-                      <p className="text-sm font-medium">{selectedDelivery.dateLivraison}</p>
-                    </div>
-                  </div>
-                )}
-              </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+        </Tabs>
+      </div>
+    );
+  }
 
-              {/* Info */}
-              <div className="grid grid-cols-2 gap-4">
-                <div className="p-3 rounded-lg bg-muted">
-                  <div className="flex items-center gap-2 mb-1"><User className="h-3 w-3 text-muted-foreground" /><p className="text-xs text-muted-foreground">Client</p></div>
-                  <p className="font-medium text-sm">{selectedDelivery.clientName}</p>
-                  <p className="text-xs text-muted-foreground">{selectedDelivery.clientPhone}</p>
-                </div>
-                <div className="p-3 rounded-lg bg-muted">
-                  <div className="flex items-center gap-2 mb-1"><Truck className="h-3 w-3 text-muted-foreground" /><p className="text-xs text-muted-foreground">Transporteur</p></div>
-                  <p className="font-medium text-sm">{selectedDelivery.transporterName}</p>
-                </div>
-                <div className="p-3 rounded-lg bg-muted col-span-2">
-                  <div className="flex items-center gap-2 mb-1"><MapPin className="h-3 w-3 text-muted-foreground" /><p className="text-xs text-muted-foreground">Adresse</p></div>
-                  <p className="font-medium text-sm">{selectedDelivery.adresseLivraison}</p>
-                </div>
-              </div>
-
-              <div className="flex gap-4 text-sm">
-                <span><strong>{selectedDelivery.nombreColis}</strong> colis</span>
-                <span><strong>{selectedDelivery.poids}</strong></span>
-              </div>
-
-              {selectedDelivery.notes && (
-                <div className="p-3 rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30">
-                  <p className="text-sm"><strong>Note :</strong> {selectedDelivery.notes}</p>
-                </div>
-              )}
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
-    </div>
-  );
+  // Tous les cas sont couverts par les early returns ci-dessus.
+  return null;
 };
 
 export default Deliveries;

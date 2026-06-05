@@ -1,8 +1,9 @@
-export type UserRole = 
+export type UserRole =
   | 'administrateur'
   | 'manager_general'
   | 'directeur_operations'
   | 'responsable_operations_pays'
+  | 'responsable_regional'
   | 'responsable_ventes'
   | 'comptable'
   | 'responsable_logistique'
@@ -71,6 +72,12 @@ export const ROLES_CONFIG: Record<UserRole, RoleConfig> = {
     description: 'Gestion des opérations pour un pays spécifique',
     color: 'bg-teal-500',
     permissions: ['orders', 'stock', 'payments', 'users_country', 'reports_country']
+  },
+  responsable_regional: {
+    label: 'Responsable Régional',
+    description: 'Supervise les commerciaux terrain d\'une région — validation commandes et suivi',
+    color: 'bg-violet-500',
+    permissions: ['orders', 'orders_validate', 'delivery_view', 'reports_region', 'subscriptions_validate']
   },
   responsable_ventes: {
     label: 'Responsable de Vente',
