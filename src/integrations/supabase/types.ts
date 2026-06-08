@@ -470,6 +470,7 @@ export type Database = {
           sous_type: string | null
           unite: string
           updated_at: string
+          voucher_formule: Database["public"]["Enums"]["voucher_formule"] | null
         }
         Insert: {
           category: string
@@ -486,6 +487,7 @@ export type Database = {
           sous_type?: string | null
           unite?: string
           updated_at?: string
+          voucher_formule?: Database["public"]["Enums"]["voucher_formule"] | null
         }
         Update: {
           category?: string
@@ -502,6 +504,7 @@ export type Database = {
           sous_type?: string | null
           unite?: string
           updated_at?: string
+          voucher_formule?: Database["public"]["Enums"]["voucher_formule"] | null
         }
         Relationships: [
           {
@@ -522,7 +525,9 @@ export type Database = {
           id: string
           is_active: boolean
           last_name: string
+          localite: string | null
           pays_id: string | null
+          phone: string | null
           updated_at: string
           user_id: string
         }
@@ -534,7 +539,9 @@ export type Database = {
           id?: string
           is_active?: boolean
           last_name?: string
+          localite?: string | null
           pays_id?: string | null
+          phone?: string | null
           updated_at?: string
           user_id: string
         }
@@ -546,7 +553,9 @@ export type Database = {
           id?: string
           is_active?: boolean
           last_name?: string
+          localite?: string | null
           pays_id?: string | null
+          phone?: string | null
           updated_at?: string
           user_id?: string
         }
@@ -797,6 +806,69 @@ export type Database = {
         }
         Relationships: []
       }
+      vouchers: {
+        Row: {
+          assigned_at: string | null
+          assigned_order_id: string | null
+          assigned_to_user_id: string | null
+          created_at: string
+          expiration_date: string
+          formule: Database["public"]["Enums"]["voucher_formule"]
+          id: string
+          pays_id: string | null
+          secret_number: string
+          status: Database["public"]["Enums"]["voucher_status"]
+          updated_at: string
+          value: number
+          voucher_number: string
+        }
+        Insert: {
+          assigned_at?: string | null
+          assigned_order_id?: string | null
+          assigned_to_user_id?: string | null
+          created_at?: string
+          expiration_date: string
+          formule: Database["public"]["Enums"]["voucher_formule"]
+          id?: string
+          pays_id?: string | null
+          secret_number: string
+          status?: Database["public"]["Enums"]["voucher_status"]
+          updated_at?: string
+          value?: number
+          voucher_number: string
+        }
+        Update: {
+          assigned_at?: string | null
+          assigned_order_id?: string | null
+          assigned_to_user_id?: string | null
+          created_at?: string
+          expiration_date?: string
+          formule?: Database["public"]["Enums"]["voucher_formule"]
+          id?: string
+          pays_id?: string | null
+          secret_number?: string
+          status?: Database["public"]["Enums"]["voucher_status"]
+          updated_at?: string
+          value?: number
+          voucher_number?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "vouchers_assigned_order_id_fkey"
+            columns: ["assigned_order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "vouchers_pays_id_fkey"
+            columns: ["pays_id"]
+            isOneToOne: false
+            referencedRelation: "pays"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
@@ -810,7 +882,9 @@ export type Database = {
           first_name: string
           is_active: boolean
           last_name: string
+          localite: string
           pays_id: string
+          phone: string
         }[]
       }
       get_user_role: { Args: { _user_id: string }; Returns: string }
@@ -821,6 +895,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      is_voucher_manager: { Args: { _user_id: string }; Returns: boolean }
       log_activity: {
         Args: {
           _action: string
@@ -849,6 +924,8 @@ export type Database = {
         | "point_de_vente"
         | "commercial_terrain"
         | "boutique"
+      voucher_formule: "friendly" | "queen" | "king"
+      voucher_status: "disponible" | "attribue" | "utilise"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -992,6 +1069,8 @@ export const Constants = {
         "commercial_terrain",
         "boutique",
       ],
+      voucher_formule: ["friendly", "queen", "king"],
+      voucher_status: ["disponible", "attribue", "utilise"],
     },
   },
 } as const

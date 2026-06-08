@@ -14,8 +14,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Package, Search, Eye, Tag, Layers, DollarSign, Plus, Pencil, Trash2 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { isVoucherManager, isFieldPartnerRole } from '@/lib/roles';
+import VouchersAdmin from '@/components/vouchers/VouchersAdmin';
+import MyVouchers from '@/components/vouchers/MyVouchers';
 import type { Tables, TablesInsert, TablesUpdate } from '@/integrations/supabase/types';
 
 type Product = Tables<'products'>;
@@ -28,7 +32,7 @@ const emptyForm = {
 };
 
 const Products = () => {
-  const { selectedPaysId } = useAuth();
+  const { selectedPaysId, user } = useAuth();
   const { toast } = useToast();
   const { isColumnVisible } = useViewSettings('products');
   const [products, setProducts] = useState<Product[]>([]);
@@ -128,7 +132,11 @@ const Products = () => {
 
   const updateField = (key: string, value: string | number | boolean) => setForm(prev => ({ ...prev, [key]: value }));
 
-  return (
+  const showVoucherAdmin = isVoucherManager(user?.role);
+  const showMyVouchers = isFieldPartnerRole(user?.role);
+  const hasVoucherTabs = showVoucherAdmin || showMyVouchers;
+
+  const catalog = (
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
         <div>
@@ -359,6 +367,21 @@ const Products = () => {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  );
+
+  if (!hasVoucherTabs) return catalog;
+
+  return (
+    <Tabs defaultValue="catalogue" className="space-y-6">
+      <TabsList>
+        <TabsTrigger value="catalogue">Catalogue</TabsTrigger>
+        {showVoucherAdmin && <TabsTrigger value="vouchers">Vouchers</TabsTrigger>}
+        {showMyVouchers && <TabsTrigger value="mes-vouchers">Mes Vouchers</TabsTrigger>}
+      </TabsList>
+      <TabsContent value="catalogue">{catalog}</TabsContent>
+      {showVoucherAdmin && <TabsContent value="vouchers"><VouchersAdmin /></TabsContent>}
+      {showMyVouchers && <TabsContent value="mes-vouchers"><MyVouchers /></TabsContent>}
+    </Tabs>
   );
 };
 

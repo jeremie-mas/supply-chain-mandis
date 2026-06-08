@@ -2,6 +2,7 @@ import { useState, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { ROLES_CONFIG, type UserRole } from '@/types/auth';
+import { hasNewWorldBranding } from '@/lib/roles';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -11,13 +12,12 @@ import { Badge } from '@/components/ui/badge';
 import { User, Mail, Lock, Save, Loader2, CheckCircle, Camera, MapPin, Tv } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 
-const NW_ROLES: UserRole[] = ['point_de_vente', 'commercial_terrain', 'boutique', 'client_grossiste'];
-
 const NW_ROLE_LABELS: Record<string, string> = {
   point_de_vente: 'Point de Vente',
   commercial_terrain: 'Commercial Terrain',
   boutique: 'Boutique',
   client_grossiste: 'Grossiste',
+  responsable_regional: 'Responsable Régional',
 };
 
 const NewWorldLogo = ({ className }: { className?: string }) => (
@@ -57,6 +57,8 @@ const Profile = () => {
 
   const [firstName, setFirstName] = useState(user?.firstName || '');
   const [lastName, setLastName] = useState(user?.lastName || '');
+  const [phone, setPhone] = useState(user?.phone || '');
+  const [localite, setLocalite] = useState(user?.localite || '');
   const [savingProfile, setSavingProfile] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
 
@@ -111,7 +113,12 @@ const Profile = () => {
     try {
       const { error } = await supabase
         .from('profiles')
-        .update({ first_name: firstName, last_name: lastName })
+        .update({
+          first_name: firstName,
+          last_name: lastName,
+          phone: phone || null,
+          localite: localite || null,
+        })
         .eq('user_id', user.id);
       if (error) throw error;
       await refreshProfile();
@@ -156,7 +163,7 @@ const Profile = () => {
       </div>
 
       {/* New World TV partner card */}
-      {NW_ROLES.includes(user.role) && (
+      {hasNewWorldBranding(user.role) && (
         <NewWorldPartnerCard role={user.role} paysId={user.paysId} />
       )}
 
@@ -217,6 +224,14 @@ const Profile = () => {
             <div className="space-y-2">
               <Label htmlFor="lastName">Nom</Label>
               <Input id="lastName" value={lastName} onChange={e => setLastName(e.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="phone">Téléphone</Label>
+              <Input id="phone" type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="Ex : +225 07 00 00 00 00" />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="localite">Localité</Label>
+              <Input id="localite" value={localite} onChange={e => setLocalite(e.target.value)} placeholder="Ville / quartier" />
             </div>
             <div className="space-y-2">
               <Label>Email</Label>

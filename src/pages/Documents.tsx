@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { PAYS_LIST } from '@/types/auth';
+import { isGlobalRole } from '@/lib/roles';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -144,7 +145,7 @@ const Documents = () => {
     }
   };
 
-  const isAdmin = user && ['administrateur', 'manager_general', 'directeur_operations'].includes(user.role);
+  const isAdmin = isGlobalRole(user?.role);
   const canUpload = user && !['vendeur', 'client_grossiste', 'client_direct'].includes(user.role);
 
   return (

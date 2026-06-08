@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRealtimeSettings } from '@/hooks/useRealtimeSync';
+import { isGlobalRole } from '@/lib/roles';
+import type { UserRole } from '@/types/auth';
 
 export interface ModuleAccessEntry {
   role: string;
@@ -38,7 +40,7 @@ export function useModuleAccess() {
   const hasModuleAccess = (moduleKey: string): boolean => {
     if (!user) return false;
     // Admins & top management always have full access
-    if (['manager_general', 'directeur_operations', 'administrateur'].includes(user.role)) return true;
+    if (isGlobalRole(user.role as UserRole)) return true;
     const entry = moduleAccess.find(a => a.role === user.role && a.module_key === moduleKey);
     if (!entry) return false;
     return entry.is_enabled;

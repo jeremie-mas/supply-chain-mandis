@@ -49,7 +49,9 @@ const KIND_ROLES: Record<AnomalyKind, UserRole[]> = {
   stale_order:      ['administrateur', 'manager_general', 'directeur_operations', 'responsable_operations_pays', 'responsable_regional', 'responsable_ventes'],
 };
 
-const GLOBAL_ROLES: UserRole[] = ['administrateur', 'manager_general', 'directeur_operations', 'comptable'];
+// Portée « vue globale » spécifique aux anomalies : inclut le comptable,
+// contrairement au GLOBAL_ROLES partagé (@/lib/roles). Volontairement distinct.
+const ANOMALY_GLOBAL_VIEW_ROLES: UserRole[] = ['administrateur', 'manager_general', 'directeur_operations', 'comptable'];
 
 const stepsFor = (kind: AnomalyKind, role: UserRole, ctx: Record<string, any>): NextStep[] => {
   const steps: NextStep[] = [];
@@ -93,7 +95,7 @@ const AnomalyRecommendations = () => {
   const [loading, setLoading] = useState(true);
 
   const role = user?.role as UserRole | undefined;
-  const isGlobal = role ? GLOBAL_ROLES.includes(role) : false;
+  const isGlobal = role ? ANOMALY_GLOBAL_VIEW_ROLES.includes(role) : false;
   const userPays = user?.paysId ?? null;
   // Country scope: global roles can use selectedPaysId filter; others are forced to their own pays
   const paysFilter = isGlobal ? (selectedPaysId !== 'all' ? selectedPaysId : null) : userPays;

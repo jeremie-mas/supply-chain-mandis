@@ -106,6 +106,8 @@ const UserSettings = () => {
 
   const [firstName, setFirstName] = useState(user?.firstName || '');
   const [lastName, setLastName] = useState(user?.lastName || '');
+  const [phone, setPhone] = useState(user?.phone || '');
+  const [localite, setLocalite] = useState(user?.localite || '');
   const [savingProfile, setSavingProfile] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [newPassword, setNewPassword] = useState('');
@@ -149,7 +151,7 @@ const UserSettings = () => {
   const handleSaveProfile = async () => {
     setSavingProfile(true);
     try {
-      const { error } = await supabase.from('profiles').update({ first_name: firstName, last_name: lastName }).eq('user_id', user.id);
+      const { error } = await supabase.from('profiles').update({ first_name: firstName, last_name: lastName, phone: phone || null, localite: localite || null }).eq('user_id', user.id);
       if (error) throw error;
       await refreshProfile();
       toast({ title: 'Profil mis à jour' });
@@ -230,6 +232,16 @@ const UserSettings = () => {
             <div className="space-y-1.5">
               <Label htmlFor="lastName">Nom</Label>
               <Input id="lastName" value={lastName} onChange={e => setLastName(e.target.value)} />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="phone">Téléphone</Label>
+              <Input id="phone" type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="+225 07 00 00 00 00" />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="localite">Localité</Label>
+              <Input id="localite" value={localite} onChange={e => setLocalite(e.target.value)} placeholder="Ville / quartier" />
             </div>
           </div>
           <div className="space-y-1.5">

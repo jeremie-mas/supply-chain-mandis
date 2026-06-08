@@ -16,6 +16,7 @@ const Login = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [forgotMode, setForgotMode] = useState(false);
   const [resetSent, setResetSent] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
   const { login } = useAuth();
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -59,13 +60,40 @@ const Login = () => {
       {/* Left side - Branding */}
       <div className="hidden lg:flex lg:w-1/2 gradient-primary relative overflow-hidden animate-fade-in">
         <div className="absolute inset-0 bg-black/20" />
+        
         <div className="relative z-10 flex flex-col justify-center px-12 text-white">
-          <div className="flex items-center gap-3 mb-8">
-            <div className="p-3 rounded-xl bg-white/10 backdrop-blur-sm">
-              <Package className="h-10 w-10" />
+        {!collapsed && (
+          <div className="relative flex items-center justify-center mb-8" style={{ width: '220px', height: '100px' }}>
+            
+            {/* Logo New World — haut gauche */}
+            <div className="absolute top-0 left-0">
+              <img
+                src="/nw-logo.png"
+                alt="New World TV"
+                className="h-16 w-auto max-w-[130px] object-contain"
+                style={{ filter: 'brightness(0) invert(1)' }}
+              />
             </div>
-            <span className="text-3xl font-bold">SCM Pro</span>
+
+            {/* "by" — centre */}
+            <span
+              className="absolute text-white/60 italic font-light"
+              style={{ fontSize: '13px', top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }}
+            >
+              by
+            </span>
+
+            {/* Logo Mandi's — bas droite */}
+            <div className="absolute bottom-0 right-0 bg-white border-b-2 border-[#F07800] px-2 py-1">
+              <img
+                src="/ma-logo.png"
+                alt="Mandi's @frica Network"
+                className="h-14 w-auto max-w-[120px] object-contain"
+              />
+            </div>
+
           </div>
+        )}
           <h1 className="text-4xl font-bold mb-4 leading-tight">
             Gérez votre chaîne d'approvisionnement avec efficacité
           </h1>

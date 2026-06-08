@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, ReactNode } from
 import { User as SupabaseUser, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { UserRole } from '@/types/auth';
+import { isGlobalRole } from '@/lib/roles';
 
 interface UserProfile {
   id: string;
@@ -13,6 +14,8 @@ interface UserProfile {
   createdAt: Date;
   paysId?: string;
   avatarUrl?: string;
+  phone?: string;
+  localite?: string;
 }
 
 interface AuthContextType {
@@ -48,6 +51,8 @@ async function fetchUserProfile(userId: string): Promise<UserProfile | null> {
     createdAt: new Date(),
     paysId: p.pays_id || undefined,
     avatarUrl: avatarData?.avatar_url || undefined,
+    phone: p.phone || undefined,
+    localite: p.localite || undefined,
   };
 }
 
@@ -56,7 +61,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [selectedPaysId, setSelectedPaysId] = useState<string>('all');
 
-  const canAccessAllCountries = !!user && ['manager_general', 'directeur_operations', 'administrateur'].includes(user.role);
+  const canAccessAllCountries = isGlobalRole(user?.role);
 
   useEffect(() => {
     // Set up auth state listener FIRST
@@ -67,7 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const profile = await fetchUserProfile(session.user.id);
           if (profile) {
             setUser(profile);
-            if (profile.paysId && !['manager_general', 'directeur_operations', 'administrateur'].includes(profile.role)) {
+            if (profile.paysId && !isGlobalRole(profile.role)) {
               setSelectedPaysId(profile.paysId);
             }
           }
@@ -86,7 +91,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const profile = await fetchUserProfile(session.user.id);
         if (profile) {
           setUser(profile);
-          if (profile.paysId && !['manager_general', 'directeur_operations', 'administrateur'].includes(profile.role)) {
+          if (profile.paysId && !isGlobalRole(profile.role)) {
             setSelectedPaysId(profile.paysId);
           }
         }

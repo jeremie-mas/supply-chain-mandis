@@ -28,6 +28,7 @@ import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { PAY_BEFORE_DELIVERY_ROLES, DELIVER_BEFORE_PAY_ROLES, CAN_DEFER_PAYMENT_ROLES } from '@/lib/orderFlow';
+import { isFieldPartnerRole } from '@/lib/roles';
 
 const formatCFA = (amount: number) => `${amount.toLocaleString()} F CFA`;
 
@@ -127,7 +128,7 @@ const Payments = () => {
   const { isColumnVisible: v } = useViewSettings('payments');
   const { toast } = useToast();
   const { user, selectedPaysId, canAccessAllCountries } = useAuth();
-  const isSelfOrderer = !!user && ['client_grossiste', 'point_de_vente', 'commercial_terrain', 'boutique'].includes(user.role);
+  const isSelfOrderer = isFieldPartnerRole(user?.role);
   const isPayBeforeDelivery = !!user && PAY_BEFORE_DELIVERY_ROLES.includes(user.role as any);
   const isDeliverBeforePay = !!user && DELIVER_BEFORE_PAY_ROLES.includes(user.role as any);
   const canDeferPayment = !!user && CAN_DEFER_PAYMENT_ROLES.includes(user.role as any);

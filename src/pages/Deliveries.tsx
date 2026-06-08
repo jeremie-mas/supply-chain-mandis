@@ -5,6 +5,7 @@ import { useViewSettings } from '@/hooks/useModuleAccess';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { CAN_DEFER_PAYMENT_ROLES } from '@/lib/orderFlow';
+import { isFieldPartnerRole } from '@/lib/roles';
 import { PAYS_LIST } from '@/types/auth';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -131,7 +132,7 @@ const Deliveries = () => {
   const [selectedDelivery, setSelectedDelivery] = useState<Delivery | null>(null);
 
   const navigate = useNavigate();
-  const isSelfOrderer = !!user && ['client_grossiste', 'point_de_vente', 'commercial_terrain', 'boutique'].includes(user.role);
+  const isSelfOrderer = isFieldPartnerRole(user?.role);
   const isLogistiqueManager = user?.role === 'responsable_logistique';
   const canDeferPayment = !!user && CAN_DEFER_PAYMENT_ROLES.includes(user.role as any);
 

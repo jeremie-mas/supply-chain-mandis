@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { ROLES_CONFIG } from '@/types/auth';
+import { isFieldPartnerRole } from '@/lib/roles';
+import { getStockAlert } from '@/lib/stockAlerts';
 import { supabase } from '@/integrations/supabase/client';
 import { useViewSettings } from '@/hooks/useModuleAccess';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
 import { 
   ShoppingCart, Package, Truck, Users, TrendingUp, DollarSign,
   AlertTriangle, CheckCircle, Clock, BarChart3
@@ -37,13 +40,13 @@ const Dashboard = () => {
   const roleConfig = user ? ROLES_CONFIG[user.role] : null;
   const { isColumnVisible: v } = useViewSettings('dashboard');
 
-  const isSelfOrderer = !!user && ['client_grossiste', 'point_de_vente', 'commercial_terrain', 'boutique'].includes(user.role);
+  const isSelfOrderer = isFieldPartnerRole(user?.role);
 
   const [period, setPeriod] = useState<string>('6m');
   const [stats, setStats] = useState({ orders: 0, products: 0, lowStock: 0, revenue: 0, deliveries: 0, pendingPayments: 0 });
   const [ordersByStatus, setOrdersByStatus] = useState<{ name: string; value: number }[]>([]);
   const [salesByCountry, setSalesByCountry] = useState<{ pays: string; total: number }[]>([]);
-  const [stockAlerts, setStockAlerts] = useState<{ name: string; quantite: number; seuil_min: number; category: string }[]>([]);
+  const [stockAlerts, setStockAlerts] = useState<{ name: string; quantite: number; seuil_min: number; category: string; voucher_formule: string | null }[]>([]);
   const [recentOrders, setRecentOrders] = useState<any[]>([]);
   const [monthlySales, setMonthlySales] = useState<{ month: string; ventes: number; commandes: number }[]>([]);
   const [deliveriesByStatus, setDeliveriesByStatus] = useState<{ name: string; value: number }[]>([]);
@@ -147,19 +150,20 @@ const Dashboard = () => {
       // Stock data
       let stockItems: any[] = [];
       if (!isSelfOrderer) {
-        let stockQuery = supabase.from('stock').select('*, products(name, category, prix_vente)');
+        let stockQuery = supabase.from('stock').select('*, products(name, category, prix_vente, voucher_formule)');
         if (paysFilter) stockQuery = stockQuery.eq('pays_id', paysFilter);
         const { data: stockData } = await stockQuery;
         stockItems = stockData || [];
       }
 
       const alerts = stockItems
-        .filter((s: any) => s.quantite <= s.seuil_min)
+        .filter((s: any) => getStockAlert(s.quantite, s.products?.category, s.products?.voucher_formule).isAlert)
         .map((s: any) => ({
           name: s.products?.name || 'Inconnu',
           quantite: s.quantite,
           seuil_min: s.seuil_min,
           category: s.products?.category || '',
+          voucher_formule: s.products?.voucher_formule || null,
         }));
       setStockAlerts(alerts);
 
@@ -478,20 +482,18 @@ const Dashboard = () => {
               <div className="space-y-3">
                 {stockAlerts.length === 0 && <p className="text-sm text-muted-foreground">Aucune alerte de stock</p>}
                 {stockAlerts.slice(0, 5).map((item) => {
-                  const percentage = Math.round((item.quantite / item.seuil_min) * 100);
+                  const alert = getStockAlert(item.quantite, item.category, item.voucher_formule);
                   return (
                     <div key={item.name} className="p-3 rounded-lg bg-muted/30 hover:bg-muted/50 transition-colors">
-                      <div className="flex items-center justify-between mb-2">
-                        <div>
-                          <p className="font-medium text-foreground text-sm">{item.name}</p>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-medium text-foreground text-sm truncate">{item.name}</p>
                           <p className="text-xs text-muted-foreground">{item.category}</p>
                         </div>
-                        <span className={`text-sm font-bold ${percentage < 30 ? 'text-red-600' : 'text-amber-600'}`}>
-                          {item.quantite} / {item.seuil_min}
-                        </span>
-                      </div>
-                      <div className="w-full bg-muted rounded-full h-2">
-                        <div className={`h-2 rounded-full transition-all ${percentage < 30 ? 'bg-red-500' : 'bg-amber-500'}`} style={{ width: `${Math.min(percentage, 100)}%` }} />
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                          <span className="text-sm font-bold text-foreground">{item.quantite}</span>
+                          <Badge className={`border-transparent ${alert.className}`}>{alert.label}</Badge>
+                        </div>
                       </div>
                     </div>
                   );

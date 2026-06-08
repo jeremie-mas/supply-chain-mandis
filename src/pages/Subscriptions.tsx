@@ -221,7 +221,14 @@ function SubscriptionFormDialog({ onClose }: { onClose: () => void }) {
 
   const [kind, setKind] = useState<Kind>(allowedKinds[0] || defaultKindForRole(user?.role));
   const [submitting, setSubmitting] = useState(false);
-  const [form, setForm] = useState<Record<string, any>>({});
+  // Pour une boutique, le nom de la boutique et la localité sont déduits
+  // automatiquement du compte connecté (plus besoin de les saisir).
+  const autoShopName = `${user?.firstName || ''} ${user?.lastName || ''}`.trim();
+  const autoLocality = user?.localite || '';
+  const [form, setForm] = useState<Record<string, any>>({
+    shop_name: autoShopName,
+    locality: autoLocality,
+  });
   const [photo, setPhoto] = useState<File | null>(null);
   const [locality, setLocality] = useState<LocalityValue>({});
   const isCommercialTerrain = user?.role === 'commercial_terrain';
@@ -310,8 +317,8 @@ function SubscriptionFormDialog({ onClose }: { onClose: () => void }) {
 
         {kind === 'boutique' && (
           <>
-            <Field label="Nom de la boutique"><Input value={form.shop_name || ''} onChange={e => setF('shop_name', e.target.value)} /></Field>
-            <Field label="Localité"><Input value={form.locality || ''} onChange={e => setF('locality', e.target.value)} /></Field>
+            <Field label="Nom de la boutique"><Input value={form.shop_name || ''} readOnly disabled className="bg-muted/50 text-muted-foreground" /></Field>
+            <Field label="Localité"><Input value={form.locality || ''} readOnly disabled className="bg-muted/50 text-muted-foreground" /></Field>
             <Field label="Prénom et Nom du client *"><Input value={form.client_name || ''} onChange={e => setF('client_name', e.target.value)} /></Field>
             <Field label="Commune"><Input value={form.commune || ''} onChange={e => setF('commune', e.target.value)} /></Field>
             <Field label="Quartier"><Input value={form.quartier || ''} onChange={e => setF('quartier', e.target.value)} /></Field>

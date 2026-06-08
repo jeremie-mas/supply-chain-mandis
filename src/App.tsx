@@ -4,6 +4,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
+import { isFieldPartnerRole } from "@/lib/roles";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import DashboardLayout from "@/components/DashboardLayout";
 import Index from "./pages/Index";
@@ -31,17 +32,15 @@ import Subscriptions from "./pages/Subscriptions";
 
 const queryClient = new QueryClient();
 
-const FIELD_ROLES = ['client_grossiste', 'boutique', 'commercial_terrain', 'point_de_vente'];
-
 const SettingsPage = () => {
   const { user } = useAuth();
-  if (user && FIELD_ROLES.includes(user.role)) return <UserSettings />;
+  if (isFieldPartnerRole(user?.role)) return <UserSettings />;
   return <Settings />;
 };
 
 const ProfilePage = () => {
   const { user } = useAuth();
-  if (user && FIELD_ROLES.includes(user.role)) return <UserSettings />;
+  if (isFieldPartnerRole(user?.role)) return <UserSettings />;
   return <Profile />;
 };
 

@@ -1,7 +1,11 @@
+import { useMemo } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { ROLES_CONFIG, UserRole } from '@/types/auth';
+import { isGlobalRole, hasNewWorldBranding } from '@/lib/roles';
 import { useModuleAccess } from '@/hooks/useModuleAccess';
+import { useNotifications } from '@/hooks/useNotifications';
+import { Badge } from '@/components/ui/badge';
 import { NavLink } from '@/components/NavLink';
 import {
   Sidebar,
@@ -41,8 +45,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-
-const NW_ROLES: UserRole[] = ['point_de_vente', 'commercial_terrain', 'boutique', 'client_grossiste'];
 
 const MandisLogo = ({ collapsed }: { collapsed: boolean }) => (
   <div className="bg-white border-b-2 border-[#F07800] flex items-center justify-center px-3 py-2">
@@ -100,11 +102,39 @@ export function AppSidebar() {
   const location = useLocation();
   const { user, logout } = useAuth();
   const { hasModuleAccess, loading: accessLoading } = useModuleAccess();
+  const { notifications, markAsRead } = useNotifications();
+
+  // Compteur de notifications non lues par module (par correspondance d'URL).
+  const unreadByUrl = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    for (const n of notifications) {
+      if (n.is_read || !n.link) continue;
+      map[n.link] = map[n.link] || [];
+      map[n.link].push(n.id);
+    }
+    return map;
+  }, [notifications]);
+
+  const unreadForItem = (item: MenuItem): string[] => {
+    const ids: string[] = [];
+    const isRoot = item.url === '/dashboard';
+    for (const link in unreadByUrl) {
+      // Le tableau de bord ne capte que ses propres notifications (sinon il
+      // absorberait toutes celles des sous-modules /dashboard/*).
+      const match = isRoot ? link === item.url : (link === item.url || link.startsWith(item.url + '/'));
+      if (match) ids.push(...unreadByUrl[link]);
+    }
+    return ids;
+  };
+
+  const handleNavClick = (item: MenuItem) => {
+    for (const id of unreadForItem(item)) markAsRead(id);
+  };
 
   const hasAccess = (item: MenuItem): boolean => {
     if (!user) return false;
     if (!item.moduleKey) return true;
-    if (['manager_general', 'directeur_operations', 'administrateur'].includes(user.role)) return true;
+    if (isGlobalRole(user.role)) return true;
     if (item.roles !== 'all' && !item.roles.includes(user.role)) return false;
     return hasModuleAccess(item.moduleKey);
   };
@@ -113,7 +143,7 @@ export function AppSidebar() {
   const filteredSettingsItems = settingsItems.filter(item => hasAccess(item));
 
   const roleConfig = user ? ROLES_CONFIG[user.role] : null;
-  const isNWRole = user ? NW_ROLES.includes(user.role) : false;
+  const isNWRole = hasNewWorldBranding(user?.role);
 
   return (
     <Sidebar
@@ -135,7 +165,9 @@ export function AppSidebar() {
           </SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              {filteredMenuItems.map((item) => (
+              {filteredMenuItems.map((item) => {
+                const unread = unreadForItem(item).length;
+                return (
                 <SidebarMenuItem key={item.title}>
                   <SidebarMenuButton
                     asChild
@@ -145,15 +177,26 @@ export function AppSidebar() {
                     <NavLink
                       to={item.url}
                       end={item.url === '/dashboard'}
+                      onClick={() => handleNavClick(item)}
                       className="flex items-center gap-3 px-3 py-2 rounded-lg transition-colors text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-accent"
                       activeClassName={isNWRole ? "bg-[#1D44E8] text-white font-medium hover:bg-[#1D44E8] hover:text-white" : "bg-[#F07800] text-white font-medium hover:bg-[#F07800] hover:text-white"}
                     >
                       <item.icon className="h-5 w-5 flex-shrink-0" />
-                      {!collapsed && <span>{item.title}</span>}
+                      {!collapsed && <span className="flex-1">{item.title}</span>}
+                      {unread > 0 && (
+                        collapsed ? (
+                          <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-destructive" />
+                        ) : (
+                          <Badge className="ml-auto h-5 min-w-5 justify-center rounded-full bg-destructive px-1.5 text-[10px] font-bold text-white hover:bg-destructive">
+                            {unread > 9 ? '9+' : unread}
+                          </Badge>
+                        )
+                      )}
                     </NavLink>
                   </SidebarMenuButton>
                 </SidebarMenuItem>
-              ))}
+                );
+              })}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

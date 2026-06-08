@@ -14,17 +14,18 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Separator } from '@/components/ui/separator';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ROLES_CONFIG, UserRole, PAYS_LIST } from '@/types/auth';
+import { GLOBAL_ROLES, CLIENT_ROLES } from '@/lib/roles';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import {
-  Users, Search, Plus, MoreHorizontal, Edit, Shield, UserCheck, UserX, Loader2, Mail, PackageSearch, MapPin,
+  Users, Search, Plus, MoreHorizontal, Edit, Shield, UserCheck, UserX, Loader2, Mail, PackageSearch, MapPin, Phone, Calendar,
 } from 'lucide-react';
 import ClientProductAccessDialog from '@/components/ClientProductAccessDialog';
 import CommercialZonesDialog from '@/components/CommercialZonesDialog';
@@ -39,10 +40,11 @@ interface AdminUser {
   isActive: boolean;
   createdAt: string;
   paysId: string | null;
+  phone: string | null;
+  localite: string | null;
+  avatarUrl: string | null;
 }
 
-const GLOBAL_ROLES: UserRole[] = ['administrateur', 'manager_general', 'directeur_operations'];
-const CLIENT_ROLES: UserRole[] = ['client_grossiste','point_de_vente','commercial_terrain','boutique','client_direct'];
 
 const UsersAdmin = () => {
   const { selectedPaysId, user: currentUser } = useAuth();
@@ -53,6 +55,7 @@ const UsersAdmin = () => {
   const [roleFilter, setRoleFilter] = useState('all');
   const [accessUser, setAccessUser] = useState<AdminUser | null>(null);
   const [zonesUser, setZonesUser] = useState<AdminUser | null>(null);
+  const [viewUser, setViewUser] = useState<AdminUser | null>(null);
   const [statusFilter, setStatusFilter] = useState('all');
   const [editUser, setEditUser] = useState<AdminUser | null>(null);
   const [showCreate, setShowCreate] = useState(false);
@@ -100,6 +103,9 @@ const UsersAdmin = () => {
           isActive: p.is_active,
           createdAt: new Date(p.created_at).toLocaleDateString('fr-FR'),
           paysId: p.pays_id,
+          phone: p.phone ?? null,
+          localite: p.localite ?? null,
+          avatarUrl: p.avatar_url ?? null,
         }));
         setUsers(mapped);
       }
@@ -336,14 +342,19 @@ const UsersAdmin = () => {
                   return (
                     <TableRow key={user.id}>
                       <TableCell>
-                        <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setViewUser(user)}
+                          className="flex items-center gap-3 text-left group"
+                        >
                           <Avatar className="h-9 w-9">
+                            <AvatarImage src={user.avatarUrl || undefined} alt={`${user.firstName} ${user.lastName}`} />
                             <AvatarFallback className={`${roleConfig?.color || 'bg-muted'} text-white text-xs`}>
                               {user.firstName?.[0]}{user.lastName?.[0]}
                             </AvatarFallback>
                           </Avatar>
-                          <p className="font-medium">{user.firstName} {user.lastName}</p>
-                        </div>
+                          <p className="font-medium group-hover:text-primary group-hover:underline transition-colors">{user.firstName} {user.lastName}</p>
+                        </button>
                       </TableCell>
                       <TableCell className="text-muted-foreground">{user.email}</TableCell>
                       <TableCell>
@@ -546,6 +557,75 @@ const UsersAdmin = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {/* View Profile Dialog (read-only) */}
+      <Dialog open={!!viewUser} onOpenChange={() => setViewUser(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Profil utilisateur</DialogTitle>
+            <DialogDescription>Informations détaillées du compte</DialogDescription>
+          </DialogHeader>
+          {viewUser && (
+            <div className="space-y-4 py-2">
+              <div className="flex items-center gap-4">
+                <Avatar className="h-16 w-16">
+                  <AvatarImage src={viewUser.avatarUrl || undefined} alt={`${viewUser.firstName} ${viewUser.lastName}`} />
+                  <AvatarFallback className={`${ROLES_CONFIG[viewUser.role]?.color || 'bg-muted'} text-white text-lg`}>
+                    {viewUser.firstName?.[0]}{viewUser.lastName?.[0]}
+                  </AvatarFallback>
+                </Avatar>
+                <div>
+                  <h3 className="text-lg font-semibold">{viewUser.firstName} {viewUser.lastName}</h3>
+                  <div className="flex items-center gap-2 mt-1">
+                    <Badge variant="outline" className="gap-1">
+                      <Shield className="h-3 w-3" />{ROLES_CONFIG[viewUser.role]?.label || viewUser.role}
+                    </Badge>
+                    <Badge variant={viewUser.isActive ? 'default' : 'secondary'}>
+                      {viewUser.isActive ? 'Actif' : 'Inactif'}
+                    </Badge>
+                  </div>
+                </div>
+              </div>
+              <Separator />
+              <div className="grid gap-3 text-sm">
+                <div className="flex items-center gap-3">
+                  <Mail className="h-4 w-4 text-muted-foreground shrink-0" />
+                  <span className="text-muted-foreground w-24">Email</span>
+                  <span className="font-medium">{viewUser.email || '—'}</span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <Phone className="h-4 w-4 text-muted-foreground shrink-0" />
+                  <span className="text-muted-foreground w-24">Téléphone</span>
+                  <span className="font-medium">{viewUser.phone || '—'}</span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <MapPin className="h-4 w-4 text-muted-foreground shrink-0" />
+                  <span className="text-muted-foreground w-24">Localité</span>
+                  <span className="font-medium">{viewUser.localite || '—'}</span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <MapPin className="h-4 w-4 text-muted-foreground shrink-0" />
+                  <span className="text-muted-foreground w-24">Pays</span>
+                  <span className="font-medium">{viewUser.paysId ? PAYS_LIST.find(p => p.id === viewUser.paysId)?.nom || viewUser.paysId : 'Tous'}</span>
+                </div>
+                <div className="flex items-center gap-3">
+                  <Calendar className="h-4 w-4 text-muted-foreground shrink-0" />
+                  <span className="text-muted-foreground w-24">Créé le</span>
+                  <span className="font-medium">{viewUser.createdAt}</span>
+                </div>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            {viewUser && (currentUser?.role === 'manager_general' || currentUser?.role === 'administrateur') && (
+              <Button variant="outline" onClick={() => { const u = viewUser; setViewUser(null); openEdit(u); }}>
+                <Edit className="mr-2 h-4 w-4" /> Modifier
+              </Button>
+            )}
+            <Button className="gradient-primary" onClick={() => setViewUser(null)}>Fermer</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       {accessUser && (
         <ClientProductAccessDialog
           open={!!accessUser}

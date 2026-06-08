@@ -3,17 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { AppSidebar } from '@/components/AppSidebar';
 import { useAuth } from '@/contexts/AuthContext';
-import { ROLES_CONFIG, type UserRole } from '@/types/auth';
-import { Bell, Search, ShoppingCart, Package, FileText, Check, Loader2, Sun, Moon } from 'lucide-react';
-
-const NW_ROLES: UserRole[] = ['point_de_vente', 'commercial_terrain', 'boutique', 'client_grossiste'];
+import { ROLES_CONFIG } from '@/types/auth';
+import { hasNewWorldBranding } from '@/lib/roles';
+import { Search, ShoppingCart, Package, FileText, Loader2, Sun, Moon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import CountrySelector from '@/components/CountrySelector';
-import { useNotifications } from '@/hooks/useNotifications';
 import { useGlobalSearch, SearchResult } from '@/hooks/useGlobalSearch';
 import { useTheme } from '@/hooks/useTheme';
 
@@ -31,7 +28,7 @@ const DashboardLayout = ({ children }: DashboardLayoutProps) => {
   const { user } = useAuth();
   const navigate = useNavigate();
   const roleConfig = user ? ROLES_CONFIG[user.role] : null;
-  const isNWRole = user ? NW_ROLES.includes(user.role) : false;
+  const isNWRole = hasNewWorldBranding(user?.role);
 
   useEffect(() => {
     const brand = isNWRole ? 'nw' : 'mandis';
@@ -48,7 +45,6 @@ const DashboardLayout = ({ children }: DashboardLayoutProps) => {
 
     return () => { document.documentElement.removeAttribute('data-brand'); };
   }, [isNWRole]);
-  const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications();
   const { results, loading: searchLoading, search, clearResults } = useGlobalSearch();
   const { theme, toggleTheme } = useTheme();
   const [searchQuery, setSearchQuery] = useState('');
@@ -171,63 +167,6 @@ const DashboardLayout = ({ children }: DashboardLayoutProps) => {
               <Button variant="ghost" size="icon" onClick={toggleTheme} className="text-muted-foreground hover:text-foreground">
                 {theme === 'dark' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
               </Button>
-              
-              {/* Notifications */}
-              <Popover>
-                <PopoverTrigger asChild>
-                  <Button variant="ghost" size="icon" className="relative">
-                    <Bell className="h-5 w-5" />
-                    {unreadCount > 0 && (
-                      <span className="absolute -top-1 -right-1 h-4 w-4 rounded-full bg-destructive text-[10px] font-bold text-white flex items-center justify-center">
-                        {unreadCount > 9 ? '9+' : unreadCount}
-                      </span>
-                    )}
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-80 p-0" align="end">
-                  <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-                    <h4 className="font-semibold text-sm">Notifications</h4>
-                    {unreadCount > 0 && (
-                      <Button variant="ghost" size="sm" className="text-xs h-auto py-1" onClick={markAllAsRead}>
-                        <Check className="h-3 w-3 mr-1" /> Tout marquer lu
-                      </Button>
-                    )}
-                  </div>
-                  <ScrollArea className="max-h-80">
-                    {notifications.length === 0 ? (
-                      <div className="p-4 text-center text-sm text-muted-foreground">
-                        Aucune notification
-                      </div>
-                    ) : (
-                      <div className="divide-y divide-border">
-                        {notifications.map((n) => (
-                          <button
-                            key={n.id}
-                            onClick={() => {
-                              markAsRead(n.id);
-                              if (n.link) navigate(n.link);
-                            }}
-                            className={`w-full text-left px-4 py-3 hover:bg-accent transition-colors ${!n.is_read ? 'bg-accent/50' : ''}`}
-                          >
-                            <p className={`text-sm ${!n.is_read ? 'font-semibold text-foreground' : 'text-muted-foreground'}`}>
-                              {n.title}
-                            </p>
-                            <p className="text-xs text-muted-foreground mt-0.5">{n.message}</p>
-                            <p className="text-[10px] text-muted-foreground/70 mt-1">
-                              {new Date(n.created_at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                            </p>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </ScrollArea>
-                  <div className="border-t border-border px-4 py-2">
-                    <Button variant="ghost" size="sm" className="w-full text-xs" onClick={() => navigate('/dashboard/notifications')}>
-                      Voir tout l'historique
-                    </Button>
-                  </div>
-                </PopoverContent>
-              </Popover>
             </div>
           </header>
 

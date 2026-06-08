@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { PAYS_LIST } from '@/types/auth';
+import { CLIENT_ROLES } from '@/lib/roles';
+import { getStockAlert } from '@/lib/stockAlerts';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent } from '@/components/ui/card';
 import { useViewSettings } from '@/hooks/useModuleAccess';
@@ -31,8 +33,6 @@ interface MovementWithProduct extends MovementRow {
 
 type ReceivedItem = { product_id: string; product_name: string; quantity: number };
 
-const SELF_ORDERER_ROLES = ['commercial_terrain', 'boutique', 'point_de_vente', 'client_grossiste', 'client_direct'];
-
 const Inventory = () => {
   const { selectedPaysId, user } = useAuth();
   const { toast } = useToast();
@@ -43,7 +43,7 @@ const Inventory = () => {
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
 
-  const isSelfOrderer = !!user && SELF_ORDERER_ROLES.includes(user.role);
+  const isSelfOrderer = !!user && CLIENT_ROLES.includes(user.role);
   const [receivedStock, setReceivedStock] = useState<ReceivedItem[]>([]);
   const [movementOpen, setMovementOpen] = useState(false);
   const [mvtProduct, setMvtProduct] = useState('');
@@ -109,14 +109,21 @@ const Inventory = () => {
     return matchSearch && matchCat;
   });
 
-  const lowStockItems = stockItems.filter(s => s.quantite < s.seuil_min);
+  const lowStockItems = stockItems.filter(s => getStockAlert(s.quantite, s.products.category, s.products.voucher_formule).isAlert);
   const totalCartons = stockItems.filter(s => s.products.category === 'Décodeur').reduce((sum, s) => sum + s.quantite, 0);
   const totalVouchers = stockItems.filter(s => s.products.category === 'Voucher').reduce((sum, s) => sum + s.quantite, 0);
 
+  const STATUS_ICONS: Record<string, typeof Package> = {
+    ok: Package,
+    vigilance: TrendingDown,
+    alerte: TrendingDown,
+    urgence: AlertTriangle,
+    rupture: AlertTriangle,
+  };
+
   const getStockStatus = (item: StockWithProduct) => {
-    if (item.quantite <= 0) return { label: 'Rupture', variant: 'destructive' as const, icon: AlertTriangle };
-    if (item.quantite < item.seuil_min) return { label: 'Stock bas', variant: 'secondary' as const, icon: TrendingDown };
-    return { label: 'OK', variant: 'default' as const, icon: Package };
+    const a = getStockAlert(item.quantite, item.products.category, item.products.voucher_formule);
+    return { label: a.label, className: a.className, icon: STATUS_ICONS[a.level] };
   };
 
   const formatQte = (item: StockWithProduct) => {
@@ -358,7 +365,7 @@ const Inventory = () => {
                           {v('quantite') && <TableCell className="text-right font-semibold">{formatQte(item)}</TableCell>}
                           {v('seuil_min') && <TableCell className="text-right text-muted-foreground">{item.seuil_min}</TableCell>}
                           <TableCell>
-                            <Badge variant={status.variant} className="gap-1">
+                            <Badge className={`gap-1 border-transparent ${status.className}`}>
                               <StatusIcon className="h-3 w-3" />{status.label}
                             </Badge>
                           </TableCell>
@@ -432,7 +439,9 @@ const Inventory = () => {
                   <p>Aucune alerte de stock.</p>
                 </div>
               ) : (
-                lowStockItems.map(item => (
+                lowStockItems.map(item => {
+                  const alert = getStockAlert(item.quantite, item.products.category, item.products.voucher_formule);
+                  return (
                   <div key={item.id} className="flex items-center justify-between p-4 rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-900/10 dark:border-amber-800">
                     <div className="flex items-center gap-3">
                       <AlertTriangle className="h-5 w-5 text-amber-500" />
@@ -441,12 +450,13 @@ const Inventory = () => {
                         <p className="text-sm text-muted-foreground">{item.products.reference} • {getPaysName(item.pays_id)}</p>
                       </div>
                     </div>
-                    <div className="text-right">
+                    <div className="text-right flex flex-col items-end gap-1">
+                      <Badge className={`border-transparent ${alert.className}`}>{alert.label}</Badge>
                       <p className="font-bold text-amber-600">{item.quantite} {item.products.category === 'Décodeur' ? 'cartons' : item.products.unite + 's'}</p>
-                      <p className="text-xs text-muted-foreground">Seuil: {item.seuil_min}</p>
                     </div>
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
           </Card>
