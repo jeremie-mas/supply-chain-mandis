@@ -88,7 +88,7 @@ const menuItems: MenuItem[] = [
   { title: 'Documents', url: '/dashboard/documents', icon: FileText, moduleKey: 'documents', roles: 'all' },
   { title: 'Abonnements', url: '/dashboard/subscriptions', icon: Tv, moduleKey: 'subscriptions', roles: ['point_de_vente','boutique','commercial_terrain','vendeur','manager_general','directeur_operations','responsable_ventes','responsable_operations_pays','responsable_regional','administrateur'] },
   { title: 'Rapports', url: '/dashboard/reports', icon: BarChart3, moduleKey: 'reports', roles: 'all' },
-  { title: 'Assistant IA', url: '/dashboard/assistant', icon: Sparkles, roles: ['manager_general', 'directeur_operations', 'administrateur', 'responsable_operations_pays', 'responsable_regional', 'responsable_ventes', 'comptable', 'responsable_logistique'] },
+  { title: 'Assistant IA', url: '/dashboard/assistant', icon: Sparkles, moduleKey: 'assistant', roles: ['manager_general', 'directeur_operations', 'administrateur', 'responsable_operations_pays', 'responsable_regional', 'responsable_ventes', 'comptable', 'responsable_logistique'] },
 ];
 
 const settingsItems: MenuItem[] = [

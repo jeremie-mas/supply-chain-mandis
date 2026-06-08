@@ -48,7 +48,7 @@ Deno.serve(async (req) => {
 
     const { data: callerRole, error: roleErr } = await supabaseAdmin.rpc("get_user_role", { _user_id: callerId });
     if (roleErr) throw new Error(`Vérification rôle: ${roleErr.message}`);
-    if (callerRole !== "manager_general" && callerRole !== "administrateur") {
+    if (callerRole !== "manager_general" && callerRole !== "administrateur" && callerRole !== "directeur_operations") {
       return new Response(JSON.stringify({ error: "Accès refusé" }), {
         status: 403,
         headers: { ...corsHeaders, "Content-Type": "application/json" },

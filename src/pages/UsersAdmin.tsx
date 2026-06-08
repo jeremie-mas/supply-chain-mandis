@@ -20,7 +20,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { ROLES_CONFIG, UserRole, PAYS_LIST } from '@/types/auth';
-import { GLOBAL_ROLES, CLIENT_ROLES } from '@/lib/roles';
+import { GLOBAL_ROLES, CLIENT_ROLES, isGlobalRole } from '@/lib/roles';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
@@ -260,7 +260,7 @@ const UsersAdmin = () => {
           <h1 className="text-2xl font-bold text-foreground">Administration des Utilisateurs</h1>
           <p className="text-muted-foreground">Gestion des comptes, rôles et permissions</p>
         </div>
-        {(currentUser?.role === 'manager_general' || currentUser?.role === 'administrateur') && (
+        {isGlobalRole(currentUser?.role) && (
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => setShowInvite(true)}>
               <Mail className="mr-2 h-4 w-4" /> Inviter
@@ -373,7 +373,7 @@ const UsersAdmin = () => {
                       </TableCell>
                       <TableCell className="text-muted-foreground text-sm">{user.createdAt}</TableCell>
                       <TableCell>
-                        {(currentUser?.role === 'manager_general' || currentUser?.role === 'administrateur') && (
+                        {isGlobalRole(currentUser?.role) && (
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                               <Button variant="ghost" size="icon"><MoreHorizontal className="h-4 w-4" /></Button>
@@ -616,7 +616,7 @@ const UsersAdmin = () => {
             </div>
           )}
           <DialogFooter>
-            {viewUser && (currentUser?.role === 'manager_general' || currentUser?.role === 'administrateur') && (
+            {viewUser && isGlobalRole(currentUser?.role) && (
               <Button variant="outline" onClick={() => { const u = viewUser; setViewUser(null); openEdit(u); }}>
                 <Edit className="mr-2 h-4 w-4" /> Modifier
               </Button>
