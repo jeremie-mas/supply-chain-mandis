@@ -50,6 +50,8 @@ const Inventory = () => {
   const [mvtType, setMvtType] = useState<'entree' | 'sortie'>('entree');
   const [mvtQuantite, setMvtQuantite] = useState('');
   const [mvtRaison, setMvtRaison] = useState('');
+  const [voucherCount, setVoucherCount] = useState(0);
+  const [allProducts, setAllProducts] = useState<ProductRow[]>([]);
 
   const getPaysName = (id: string) => PAYS_LIST.find(p => p.id === id)?.nom || id;
 
@@ -62,6 +64,16 @@ const Inventory = () => {
     let mvtQuery = supabase.from('stock_movements').select('*, products(*)').order('created_at', { ascending: false }).limit(50);
     if (selectedPaysId !== 'all') mvtQuery = mvtQuery.eq('pays_id', selectedPaysId);
     const { data: mvtData } = await mvtQuery;
+
+    // Le vrai stock de vouchers = vouchers disponibles dans la table vouchers
+    // (les vouchers sont globaux, comptés tous pays confondus).
+    const { count: vCount } = await supabase
+      .from('vouchers').select('id', { count: 'exact', head: true }).eq('status', 'disponible');
+    setVoucherCount(vCount || 0);
+
+    // Tous les produits du catalogue (pour l'enregistrement de mouvement).
+    const { data: prodData } = await supabase.from('products').select('*').eq('is_active', true).order('name');
+    setAllProducts((prodData as ProductRow[]) || []);
 
     setStockItems((stockData as StockWithProduct[]) || []);
     setMovements((mvtData as MovementWithProduct[]) || []);
@@ -111,7 +123,8 @@ const Inventory = () => {
 
   const lowStockItems = stockItems.filter(s => getStockAlert(s.quantite, s.products.category, s.products.voucher_formule).isAlert);
   const totalCartons = stockItems.filter(s => s.products.category === 'Décodeur').reduce((sum, s) => sum + s.quantite, 0);
-  const totalVouchers = stockItems.filter(s => s.products.category === 'Voucher').reduce((sum, s) => sum + s.quantite, 0);
+  const totalKits = stockItems.filter(s => s.products.category === 'Kit Parabole').reduce((sum, s) => sum + s.quantite, 0);
+  const totalVouchers = voucherCount; // depuis la table vouchers (disponibles)
 
   const STATUS_ICONS: Record<string, typeof Package> = {
     ok: Package,
@@ -132,39 +145,46 @@ const Inventory = () => {
   };
 
   const handleAddMovement = async () => {
-    const stockItem = stockItems.find(s => s.id === mvtProduct);
-    if (!stockItem || !mvtQuantite) return;
+    const product = allProducts.find(p => p.id === mvtProduct);
+    if (!product || !mvtQuantite) return;
     const qty = parseInt(mvtQuantite);
     if (isNaN(qty) || qty <= 0) return;
 
-    const userName = user ? `${user.firstName} ${user.lastName}` : 'Utilisateur';
+    // Le mouvement s'applique au pays sélectionné (ou au pays de l'utilisateur).
+    const paysId = selectedPaysId !== 'all' ? selectedPaysId : (user?.paysId || '');
+    if (!paysId) {
+      toast({ title: 'Pays requis', description: 'Sélectionnez un pays (en haut) pour enregistrer un mouvement.', variant: 'destructive' });
+      return;
+    }
 
-    // Insert movement
+    const userName = user ? `${user.firstName} ${user.lastName}` : 'Utilisateur';
+    const unite = product.category === 'Décodeur' ? 'carton' : product.unite;
+
+    // Ligne de stock pour ce produit + pays (créée si absente).
+    const existing = stockItems.find(s => s.product_id === product.id && s.pays_id === paysId);
+    const currentQte = existing?.quantite ?? 0;
+    const newQte = mvtType === 'entree' ? currentQte + qty : Math.max(0, currentQte - qty);
+
     const { error: mvtError } = await supabase.from('stock_movements').insert({
-      product_id: stockItem.product_id,
+      product_id: product.id,
       type: mvtType,
       quantite: qty,
-      unite: stockItem.products.category === 'Décodeur' ? 'carton' : stockItem.products.unite,
+      unite,
       raison: mvtRaison || (mvtType === 'entree' ? 'Réception stock' : 'Sortie stock'),
       user_name: userName,
-      pays_id: stockItem.pays_id,
+      pays_id: paysId,
     });
+    if (mvtError) { toast({ title: 'Erreur', description: mvtError.message, variant: 'destructive' }); return; }
 
-    if (mvtError) {
-      toast({ title: 'Erreur', description: mvtError.message, variant: 'destructive' });
-      return;
+    if (existing) {
+      const { error } = await supabase.from('stock').update({ quantite: newQte }).eq('id', existing.id);
+      if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
+    } else {
+      const { error } = await supabase.from('stock').insert({ product_id: product.id, quantite: newQte, pays_id: paysId, entrepot: 'Entrepôt principal' });
+      if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
     }
 
-    // Update stock quantity
-    const newQte = mvtType === 'entree' ? stockItem.quantite + qty : Math.max(0, stockItem.quantite - qty);
-    const { error: stockError } = await supabase.from('stock').update({ quantite: newQte }).eq('id', stockItem.id);
-
-    if (stockError) {
-      toast({ title: 'Erreur', description: stockError.message, variant: 'destructive' });
-      return;
-    }
-
-    toast({ title: 'Mouvement enregistré', description: `${mvtType === 'entree' ? 'Entrée' : 'Sortie'} de ${qty} ${stockItem.products.unite}(s)` });
+    toast({ title: 'Mouvement enregistré', description: `${mvtType === 'entree' ? 'Entrée' : 'Sortie'} de ${qty} ${unite}(s)` });
     setMovementOpen(false);
     setMvtProduct('');
     setMvtQuantite('');
@@ -250,9 +270,9 @@ const Inventory = () => {
                 <Select value={mvtProduct} onValueChange={setMvtProduct}>
                   <SelectTrigger><SelectValue placeholder="Sélectionner un produit" /></SelectTrigger>
                   <SelectContent>
-                    {stockItems.map(s => (
-                      <SelectItem key={s.id} value={s.id}>
-                        {s.products.name}{s.products.sous_type ? ` ${s.products.sous_type}` : ''} — {getPaysName(s.pays_id)} ({s.quantite} {s.products.category === 'Décodeur' ? 'cartons' : s.products.unite + 's'})
+                    {allProducts.map(p => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {p.name}{p.sous_type ? ` ${p.sous_type}` : ''} — {p.category}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -260,11 +280,11 @@ const Inventory = () => {
               </div>
               <div className="space-y-2">
                 <Label>
-                  Quantité {mvtProduct && stockItems.find(s => s.id === mvtProduct)?.products.category === 'Décodeur'
+                  Quantité {mvtProduct && allProducts.find(p => p.id === mvtProduct)?.category === 'Décodeur'
                     ? '(en cartons de 20)' : '(en unités)'}
                 </Label>
                 <Input type="number" min="1" value={mvtQuantite} onChange={e => setMvtQuantite(e.target.value)} placeholder="Ex: 5" />
-                {mvtProduct && stockItems.find(s => s.id === mvtProduct)?.products.category === 'Décodeur' && mvtQuantite && (
+                {mvtProduct && allProducts.find(p => p.id === mvtProduct)?.category === 'Décodeur' && mvtQuantite && (
                   <p className="text-xs text-muted-foreground">= {parseInt(mvtQuantite || '0') * 20} unités</p>
                 )}
               </div>
@@ -284,7 +304,7 @@ const Inventory = () => {
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
         {v('kpi_references') && <Card><CardContent className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-blue-500/10"><Package className="h-5 w-5 text-blue-500" /></div>
           <div><p className="text-2xl font-bold">{stockItems.length}</p><p className="text-sm text-muted-foreground">Références</p></div>
@@ -292,6 +312,10 @@ const Inventory = () => {
         {v('kpi_cartons') && <Card><CardContent className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-emerald-500/10"><BoxIcon className="h-5 w-5 text-emerald-500" /></div>
           <div><p className="text-2xl font-bold">{totalCartons}</p><p className="text-sm text-muted-foreground">Cartons décodeurs</p></div>
+        </CardContent></Card>}
+        {v('kpi_kits') && <Card><CardContent className="p-4 flex items-center gap-4">
+          <div className="p-3 rounded-xl bg-cyan-500/10"><BoxIcon className="h-5 w-5 text-cyan-500" /></div>
+          <div><p className="text-2xl font-bold">{totalKits}</p><p className="text-sm text-muted-foreground">Kits paraboles</p></div>
         </CardContent></Card>}
         {v('kpi_vouchers') && <Card><CardContent className="p-4 flex items-center gap-4">
           <div className="p-3 rounded-xl bg-purple-500/10"><Package className="h-5 w-5 text-purple-500" /></div>

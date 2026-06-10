@@ -31,11 +31,8 @@ export function useGlobalSearch() {
         if (paysFilter) qb = qb.eq('pays_id', paysFilter);
         return qb;
       })(),
-      (() => {
-        let qb = supabase.from('products').select('id, name, reference, category, pays_id').or(`name.ilike.${q},reference.ilike.${q}`).limit(5);
-        if (paysFilter) qb = qb.eq('pays_id', paysFilter);
-        return qb;
-      })(),
+      // Produits communs à tous les pays : pas de filtre par pays.
+      supabase.from('products').select('id, name, reference, category, pays_id').or(`name.ilike.${q},reference.ilike.${q}`).limit(5),
       supabase.from('documents').select('id, name, category').ilike('name', q).limit(5),
     ]);
 

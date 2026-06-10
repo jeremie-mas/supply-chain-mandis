@@ -20,6 +20,7 @@ import { useToast } from '@/hooks/use-toast';
 import { isVoucherManager, isFieldPartnerRole } from '@/lib/roles';
 import VouchersAdmin from '@/components/vouchers/VouchersAdmin';
 import MyVouchers from '@/components/vouchers/MyVouchers';
+import DecodersList from '@/components/decoders/DecodersList';
 import type { Tables, TablesInsert, TablesUpdate } from '@/integrations/supabase/types';
 
 type Product = Tables<'products'>;
@@ -48,8 +49,8 @@ const Products = () => {
 
   const fetchProducts = async () => {
     setLoading(true);
-    let query = supabase.from('products').select('*').order('name');
-    if (selectedPaysId !== 'all') query = query.eq('pays_id', selectedPaysId);
+    // Produits communs à tous les pays : pas de filtre par pays.
+    const query = supabase.from('products').select('*').order('name');
     const { data, error } = await query;
     if (error) toast({ title: 'Erreur', description: error.message, variant: 'destructive' });
     else setProducts(data || []);
@@ -76,7 +77,7 @@ const Products = () => {
   };
 
   const handleSave = async () => {
-    if (!form.name || !form.reference || !form.category || !form.pays_id) {
+    if (!form.name || !form.reference || !form.category) {
       toast({ title: 'Erreur', description: 'Veuillez remplir tous les champs obligatoires', variant: 'destructive' });
       return;
     }
@@ -86,7 +87,7 @@ const Products = () => {
         name: form.name, reference: form.reference, category: form.category,
         description: form.description || null, prix_achat: form.prix_achat, prix_vente: form.prix_vente,
         unite: form.unite, colisage: form.colisage || null, sous_type: form.sous_type || null,
-        pays_id: form.pays_id, is_active: form.is_active,
+        pays_id: null, is_active: form.is_active,
       };
       const { error } = await supabase.from('products').update(updates).eq('id', editingProduct.id);
       if (error) toast({ title: 'Erreur', description: error.message, variant: 'destructive' });
@@ -96,7 +97,7 @@ const Products = () => {
         name: form.name, reference: form.reference, category: form.category,
         description: form.description || null, prix_achat: form.prix_achat, prix_vente: form.prix_vente,
         unite: form.unite, colisage: form.colisage || null, sous_type: form.sous_type || null,
-        pays_id: form.pays_id, is_active: form.is_active,
+        pays_id: null, is_active: form.is_active,
       };
       const { error } = await supabase.from('products').insert(insert);
       if (error) toast({ title: 'Erreur', description: error.message, variant: 'destructive' });
@@ -127,14 +128,15 @@ const Products = () => {
     ? Math.round(products.reduce((sum, p) => sum + (p.prix_achat > 0 ? ((p.prix_vente - p.prix_achat) / p.prix_achat) * 100 : 0), 0) / products.length)
     : 0;
 
-  const getPaysName = (id: string) => PAYS_LIST.find(p => p.id === id)?.nom || id;
+  const getPaysName = (id: string | null) => !id ? 'Tous pays' : (PAYS_LIST.find(p => p.id === id)?.nom || id);
   const v = isColumnVisible;
 
   const updateField = (key: string, value: string | number | boolean) => setForm(prev => ({ ...prev, [key]: value }));
 
   const showVoucherAdmin = isVoucherManager(user?.role);
   const showMyVouchers = isFieldPartnerRole(user?.role);
-  const hasVoucherTabs = showVoucherAdmin || showMyVouchers;
+  const showDecoders = isVoucherManager(user?.role) || user?.role === 'responsable_logistique';
+  const hasVoucherTabs = showVoucherAdmin || showMyVouchers || showDecoders;
 
   const catalog = (
     <div className="space-y-6">
@@ -325,15 +327,6 @@ const Products = () => {
                 <Input value={form.colisage} onChange={e => updateField('colisage', e.target.value)} placeholder="Ex: Carton de 20" />
               </div>
             </div>
-            <div className="space-y-2">
-              <Label>Pays *</Label>
-              <Select value={form.pays_id} onValueChange={val => updateField('pays_id', val)}>
-                <SelectTrigger><SelectValue placeholder="Sélectionner un pays" /></SelectTrigger>
-                <SelectContent>
-                  {PAYS_LIST.filter(p => p.id !== 'all').map(p => <SelectItem key={p.id} value={p.id}>{p.nom}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
             <div className="flex items-center gap-2">
               <Switch checked={form.is_active} onCheckedChange={val => updateField('is_active', val)} />
               <Label>Produit actif</Label>
@@ -375,10 +368,12 @@ const Products = () => {
     <Tabs defaultValue="catalogue" className="space-y-6">
       <TabsList>
         <TabsTrigger value="catalogue">Catalogue</TabsTrigger>
+        {showDecoders && <TabsTrigger value="decodeurs">Décodeurs</TabsTrigger>}
         {showVoucherAdmin && <TabsTrigger value="vouchers">Vouchers</TabsTrigger>}
         {showMyVouchers && <TabsTrigger value="mes-vouchers">Mes Vouchers</TabsTrigger>}
       </TabsList>
       <TabsContent value="catalogue">{catalog}</TabsContent>
+      {showDecoders && <TabsContent value="decodeurs"><DecodersList /></TabsContent>}
       {showVoucherAdmin && <TabsContent value="vouchers"><VouchersAdmin /></TabsContent>}
       {showMyVouchers && <TabsContent value="mes-vouchers"><MyVouchers /></TabsContent>}
     </Tabs>

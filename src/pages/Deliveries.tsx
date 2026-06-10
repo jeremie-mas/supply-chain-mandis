@@ -4,7 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useViewSettings } from '@/hooks/useModuleAccess';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
-import { CAN_DEFER_PAYMENT_ROLES } from '@/lib/orderFlow';
+import { CAN_DEFER_PAYMENT_ROLES, requiresPaymentBeforeExpedition } from '@/lib/orderFlow';
 import { isFieldPartnerRole } from '@/lib/roles';
 import { PAYS_LIST } from '@/types/auth';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -107,6 +107,7 @@ type ShipOrder = {
   total: number;
   status: string;
   payment_status: string | null;
+  created_by_role: string | null;
   created_at: string;
   locality_region: string | null;
   locality_prefecture: string | null;
@@ -133,7 +134,9 @@ const Deliveries = () => {
 
   const navigate = useNavigate();
   const isSelfOrderer = isFieldPartnerRole(user?.role);
-  const isLogistiqueManager = user?.role === 'responsable_logistique';
+  // Le responsable logistique ET le responsable de vente peuvent expédier
+  // (le responsable de vente gère aussi l'expédition des vouchers).
+  const isLogistiqueManager = user?.role === 'responsable_logistique' || user?.role === 'responsable_ventes';
   const canDeferPayment = !!user && CAN_DEFER_PAYMENT_ROLES.includes(user.role as any);
 
   // Field user: real orders from supabase
@@ -168,10 +171,13 @@ const Deliveries = () => {
 
   const fetchShipOrders = async () => {
     setShipLoading(true);
+    // Validations DO/Ventes optionnelles : la logistique voit aussi les
+    // commandes non encore validées (en_attente, validee_do).
     let query = supabase
       .from('orders')
-      .select('id, order_number, client, total, status, payment_status, created_at, locality_region, locality_prefecture, locality_name, pays_id')
-      .in('status', ['validee_ventes', 'en_preparation', 'en_livraison', 'livree'])
+      .select('id, order_number, client, total, status, payment_status, created_by_role, created_at, locality_region, locality_prefecture, locality_name, pays_id')
+      .in('status', ['en_attente', 'validee_do', 'validee_ventes', 'en_preparation', 'en_livraison', 'livree'])
+      .neq('status', 'annulee')
       .order('created_at', { ascending: false });
     if (selectedPaysId !== 'all') query = query.eq('pays_id', selectedPaysId);
     const { data } = await query;
@@ -231,6 +237,11 @@ const Deliveries = () => {
 
   const handleExpedier = async () => {
     if (!expedierOrder) return;
+    // Garde-fou : PDV / grossiste doivent avoir payé avant expédition.
+    if (requiresPaymentBeforeExpedition(expedierOrder.created_by_role) && expedierOrder.payment_status !== 'paye') {
+      toast({ title: 'Paiement requis', description: 'Cette commande doit être payée avant son expédition.', variant: 'destructive' });
+      return;
+    }
     setExpedierSubmitting(true);
     const { error } = await supabase.from('orders').update({ status: 'en_livraison' }).eq('id', expedierOrder.id);
     setExpedierSubmitting(false);
@@ -371,10 +382,14 @@ const Deliveries = () => {
   // ── Vue logistique : expédition des commandes ─────────────────────────────
   if (isLogistiqueManager) {
     const countryTransporters = mockTransporters.filter(t => selectedPaysId === 'all' || t.paysId === selectedPaysId);
-    const toShip = shipOrders.filter(o =>
-      o.status === 'validee_ventes' ||
-      (o.status === 'en_preparation' && o.payment_status === 'paye')
-    );
+    // Statuts « avant expédition » (validations DO/Ventes optionnelles).
+    const PRESHIP_STATUSES = ['en_attente', 'validee_do', 'validee_ventes', 'en_preparation'];
+    const toShip = shipOrders.filter(o => {
+      if (!PRESHIP_STATUSES.includes(o.status)) return false;
+      // PDV / grossiste : paiement requis avant expédition ; commercial / boutique : non.
+      if (requiresPaymentBeforeExpedition(o.created_by_role)) return o.payment_status === 'paye';
+      return true;
+    });
     const inTransit = shipOrders.filter(o => o.status === 'en_livraison');
     const delivered = shipOrders.filter(o => o.status === 'livree');
 
@@ -449,7 +464,8 @@ const Deliveries = () => {
                           </TableCell>
                           <TableCell>
                             <Badge variant="outline" className="bg-amber-500/10 text-amber-600 border-amber-200 text-xs">
-                              {o.status === 'validee_ventes' ? 'Validée' : 'En préparation'}
+                              {o.status === 'en_attente' ? 'À valider' : o.status === 'validee_do' ? 'Validée DO' : o.status === 'validee_ventes' ? 'Validée' : 'En préparation'}
+                              {o.payment_status === 'paye' ? ' • payée' : ''}
                             </Badge>
                           </TableCell>
                           <TableCell>

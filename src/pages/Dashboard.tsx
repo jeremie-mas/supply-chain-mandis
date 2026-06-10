@@ -180,8 +180,8 @@ const Dashboard = () => {
       // Products count
       let productsCount: number | null = 0;
       if (!isSelfOrderer) {
-        let productsQuery = supabase.from('products').select('id', { count: 'exact', head: true });
-        if (paysFilter) productsQuery = productsQuery.eq('pays_id', paysFilter);
+        // Produits communs à tous les pays : pas de filtre par pays.
+        const productsQuery = supabase.from('products').select('id', { count: 'exact', head: true });
         const { count } = await productsQuery;
         productsCount = count;
       }

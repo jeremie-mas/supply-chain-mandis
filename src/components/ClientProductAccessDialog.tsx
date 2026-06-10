@@ -34,8 +34,8 @@ export default function ClientProductAccessDialog({ open, onClose, clientUserId,
     if (!open) return;
     (async () => {
       setLoading(true);
-      let pq = supabase.from('products').select('id,name,reference,pays_id,sous_type').eq('is_active', true);
-      if (clientPaysId) pq = pq.eq('pays_id', clientPaysId);
+      // Produits communs à tous les pays.
+      const pq = supabase.from('products').select('id,name,reference,pays_id,sous_type').eq('is_active', true);
       const [{ data: prods }, { data: acc }] = await Promise.all([
         pq,
         supabase.from('client_product_access').select('product_id,is_allowed,monthly_quota').eq('user_id', clientUserId),

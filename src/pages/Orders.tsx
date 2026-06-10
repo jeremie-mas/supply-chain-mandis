@@ -64,6 +64,7 @@ const Orders = () => {
   const { isColumnVisible } = useViewSettings('orders');
   const [orders, setOrders] = useState<OrderWithItems[]>([]);
   const [products, setProducts] = useState<ProductRow[]>([]);
+  const [voucherPrices, setVoucherPrices] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -73,7 +74,7 @@ const Orders = () => {
   const [newOrderOpen, setNewOrderOpen] = useState(false);
   const [newClient, setNewClient] = useState('');
   const [newClientType, setNewClientType] = useState<'grossiste' | 'boutique'>('grossiste');
-  const [newItems, setNewItems] = useState<{ product_id: string; quantity: number }[]>([{ product_id: '', quantity: 1 }]);
+  const [newItems, setNewItems] = useState<{ product_id: string; quantity: number; voucher_formule?: string }[]>([{ product_id: '', quantity: 1 }]);
   const [newLocality, setNewLocality] = useState<LocalityValue>({});
   const needsLocality = user?.role === 'commercial_terrain';
 
@@ -111,13 +112,22 @@ const Orders = () => {
   };
 
   const fetchProducts = async () => {
-    let query = supabase.from('products').select('*').eq('is_active', true);
-    if (selectedPaysId !== 'all') query = query.eq('pays_id', selectedPaysId);
+    // Produits communs à tous les pays : pas de filtre par pays.
+    const query = supabase.from('products').select('*').eq('is_active', true);
     const { data } = await query;
     setProducts(data || []);
   };
 
-  useEffect(() => { fetchOrders(); fetchProducts(); }, [selectedPaysId, user?.id, user?.role]);
+  const fetchVoucherPrices = async () => {
+    const { data } = await supabase.from('voucher_formule_prices').select('formule, prix_vente');
+    if (data) {
+      const m: Record<string, number> = {};
+      data.forEach(r => { m[r.formule] = r.prix_vente; });
+      setVoucherPrices(m);
+    }
+  };
+
+  useEffect(() => { fetchOrders(); fetchProducts(); fetchVoucherPrices(); }, [selectedPaysId, user?.id, user?.role]);
 
   useEffect(() => {
     const channel = supabase.channel('orders-changes')
@@ -143,15 +153,36 @@ const Orders = () => {
     const clientName = isSelfOrderer ? selfClientName : newClient;
     const clientType = isSelfOrderer ? selfClientType : newClientType;
     if (!clientName || newItems.some(i => !i.product_id || i.quantity <= 0)) return;
+    // Le produit Voucher exige une formule (KING / QUEEN / FRIENDLY).
+    const missingFormule = newItems.some(i => {
+      const p = products.find(pr => pr.id === i.product_id);
+      return p?.category === 'Voucher' && !i.voucher_formule;
+    });
+    if (missingFormule) {
+      toast({ title: 'Formule requise', description: 'Choisissez la formule (KING, QUEEN ou FRIENDLY) pour le voucher.', variant: 'destructive' });
+      return;
+    }
     const paysId = selectedPaysId !== 'all' ? selectedPaysId : (user?.paysId || 'ci');
     const orderNumber = `CMD-${paysId.toUpperCase()}-${Date.now().toString(36).toUpperCase()}`;
     let total = 0;
-    const itemsToInsert: { product_id: string; product_name: string; quantity: number; unit_price: number }[] = [];
+    const itemsToInsert: { product_id: string; product_name: string; quantity: number; unit_price: number; voucher_formule?: string | null }[] = [];
     for (const item of newItems) {
       const product = products.find(p => p.id === item.product_id);
       if (!product) continue;
-      total += product.prix_vente * item.quantity;
-      itemsToInsert.push({ product_id: product.id, product_name: product.name + (product.sous_type ? ` ${product.sous_type}` : ''), quantity: item.quantity, unit_price: product.prix_vente });
+      const isVoucher = product.category === 'Voucher';
+      const formuleLabel = isVoucher && item.voucher_formule ? ` ${item.voucher_formule.toUpperCase()}` : '';
+      // Prix selon la formule pour un voucher, sinon prix du produit.
+      const unitPrice = isVoucher && item.voucher_formule && voucherPrices[item.voucher_formule] != null
+        ? voucherPrices[item.voucher_formule]
+        : product.prix_vente;
+      total += unitPrice * item.quantity;
+      itemsToInsert.push({
+        product_id: product.id,
+        product_name: product.name + (product.sous_type ? ` ${product.sous_type}` : '') + formuleLabel,
+        quantity: item.quantity,
+        unit_price: unitPrice,
+        voucher_formule: isVoucher ? (item.voucher_formule || null) : null,
+      });
     }
     // Vérification d'éligibilité côté serveur pour les profils client
     if (isSelfOrderer) {
@@ -176,6 +207,7 @@ const Orders = () => {
     }
     const { data: order, error } = await supabase.from('orders').insert({
       order_number: orderNumber, client: clientName, client_type: clientType, total, pays_id: paysId, created_by: user?.id ?? null,
+      created_by_role: user?.role ?? null,
       locality_region: newLocality.region || null,
       locality_prefecture: newLocality.prefecture || null,
       locality_commune: newLocality.commune || null,
@@ -344,20 +376,36 @@ const Orders = () => {
               )}
               <div className="space-y-2">
                 <Label>Articles</Label>
-                {newItems.map((item, idx) => (
-                  <div key={idx} className="flex gap-2 items-end">
-                    <div className="flex-1">
-                      <Select value={item.product_id} onValueChange={val => { const updated = [...newItems]; updated[idx].product_id = val; setNewItems(updated); }}>
-                        <SelectTrigger><SelectValue placeholder="Produit" /></SelectTrigger>
+                {newItems.map((item, idx) => {
+                  const selProd = products.find(p => p.id === item.product_id);
+                  const isVoucher = selProd?.category === 'Voucher';
+                  return (
+                  <div key={idx} className="space-y-2">
+                    <div className="flex gap-2 items-end">
+                      <div className="flex-1">
+                        <Select value={item.product_id} onValueChange={val => { const updated = [...newItems]; updated[idx] = { ...updated[idx], product_id: val, voucher_formule: undefined }; setNewItems(updated); }}>
+                          <SelectTrigger><SelectValue placeholder="Produit" /></SelectTrigger>
+                          <SelectContent>
+                            {products.map(p => <SelectItem key={p.id} value={p.id}>{p.name}{p.sous_type ? ` ${p.sous_type}` : ''} — {formatCFA(p.prix_vente)}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <Input type="number" min="1" className="w-20" value={item.quantity} onChange={e => { const updated = [...newItems]; updated[idx].quantity = parseInt(e.target.value) || 1; setNewItems(updated); }} />
+                      {newItems.length > 1 && <Button variant="ghost" size="icon" onClick={() => setNewItems(newItems.filter((_, i) => i !== idx))}><XCircle className="h-4 w-4" /></Button>}
+                    </div>
+                    {isVoucher && (
+                      <Select value={item.voucher_formule || ''} onValueChange={val => { const updated = [...newItems]; updated[idx] = { ...updated[idx], voucher_formule: val }; setNewItems(updated); }}>
+                        <SelectTrigger><SelectValue placeholder="Formule du voucher (KING / QUEEN / FRIENDLY)" /></SelectTrigger>
                         <SelectContent>
-                          {products.map(p => <SelectItem key={p.id} value={p.id}>{p.name}{p.sous_type ? ` ${p.sous_type}` : ''} — {formatCFA(p.prix_vente)}</SelectItem>)}
+                          <SelectItem value="king">KING{voucherPrices.king != null ? ` — ${formatCFA(voucherPrices.king)}` : ''}</SelectItem>
+                          <SelectItem value="queen">QUEEN{voucherPrices.queen != null ? ` — ${formatCFA(voucherPrices.queen)}` : ''}</SelectItem>
+                          <SelectItem value="friendly">FRIENDLY{voucherPrices.friendly != null ? ` — ${formatCFA(voucherPrices.friendly)}` : ''}</SelectItem>
                         </SelectContent>
                       </Select>
-                    </div>
-                    <Input type="number" min="1" className="w-20" value={item.quantity} onChange={e => { const updated = [...newItems]; updated[idx].quantity = parseInt(e.target.value) || 1; setNewItems(updated); }} />
-                    {newItems.length > 1 && <Button variant="ghost" size="icon" onClick={() => setNewItems(newItems.filter((_, i) => i !== idx))}><XCircle className="h-4 w-4" /></Button>}
+                    )}
                   </div>
-                ))}
+                  );
+                })}
                 <Button variant="outline" size="sm" onClick={() => setNewItems([...newItems, { product_id: '', quantity: 1 }])}><Plus className="mr-1 h-3 w-3" /> Ajouter un article</Button>
               </div>
               {needsLocality && user && (

@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Package, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 
 const Login = () => {
@@ -58,40 +58,20 @@ const Login = () => {
   return (
     <div className="min-h-screen flex">
       {/* Left side - Branding */}
-      <div className="hidden lg:flex lg:w-1/2 gradient-primary relative overflow-hidden animate-fade-in">
+      <div className="hidden lg:flex lg:w-1/2 bg-[#1D44E8] relative overflow-hidden animate-fade-in">
         <div className="absolute inset-0 bg-black/20" />
         
         <div className="relative z-10 flex flex-col justify-center px-12 text-white">
         {!collapsed && (
-          <div className="relative flex items-center justify-center mb-8" style={{ width: '220px', height: '100px' }}>
-            
-            {/* Logo New World — haut gauche */}
-            <div className="absolute top-0 left-0">
-              <img
-                src="/nw-logo.png"
-                alt="New World TV"
-                className="h-16 w-auto max-w-[130px] object-contain"
-                style={{ filter: 'brightness(0) invert(1)' }}
-              />
-            </div>
-
-            {/* "by" — centre */}
-            <span
-              className="absolute text-white/60 italic font-light"
-              style={{ fontSize: '13px', top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }}
-            >
-              by
-            </span>
-
-            {/* Logo Mandi's — bas droite */}
-            <div className="absolute bottom-0 right-0 bg-white border-b-2 border-[#F07800] px-2 py-1">
-              <img
-                src="/ma-logo.png"
-                alt="Mandi's @frica Network"
-                className="h-14 w-auto max-w-[120px] object-contain"
-              />
-            </div>
-
+          <div className="mb-10">
+            {/* Logo New World seul, en grand */}
+            <img
+              src="/nw-logo.png"
+              alt="New World TV"
+              className="h-28 w-auto max-w-[340px] object-contain"
+              style={{ filter: 'brightness(0) invert(1)' }}
+            />
+            <p className="text-[11px] italic text-white/60 mt-1 tracking-wider">by MANDI'S AFRICA</p>
           </div>
         )}
           <h1 className="text-4xl font-bold mb-4 leading-tight">
@@ -118,11 +98,16 @@ const Login = () => {
       {/* Right side - Login Form */}
       <div className="flex-1 flex items-center justify-center p-8 bg-background">
         <div className="w-full max-w-md">
-          <div className="lg:hidden flex items-center gap-2 mb-8 justify-center">
-            <div className="p-2 rounded-lg gradient-primary">
-              <Package className="h-6 w-6 text-white" />
+          <div className="lg:hidden flex flex-col items-center mb-8">
+            <div className="bg-[#1D44E8] rounded-xl px-5 py-3">
+              <img
+                src="/nw-logo.png"
+                alt="New World TV"
+                className="h-14 w-auto object-contain"
+                style={{ filter: 'brightness(0) invert(1)' }}
+              />
             </div>
-            <span className="text-2xl font-bold text-foreground">SCM Pro</span>
+            <p className="text-[10px] italic text-muted-foreground mt-1 tracking-wider">by MANDI'S AFRICA</p>
           </div>
 
           <Card className="border-0 shadow-xl animate-scale-in">
@@ -154,7 +139,7 @@ const Login = () => {
                       <Label htmlFor="reset-email">Email</Label>
                       <Input id="reset-email" type="email" placeholder="votre@email.com" value={email} onChange={(e) => setEmail(e.target.value)} required className="h-11" />
                     </div>
-                    <Button type="submit" className="w-full h-11 gradient-primary" disabled={isLoading}>
+                    <Button type="submit" className="w-full h-11 bg-[#1D44E8] hover:bg-[#0F2899] text-white" disabled={isLoading}>
                       {isLoading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Envoi...</> : 'Envoyer le lien'}
                     </Button>
                     <Button type="button" variant="ghost" className="w-full" onClick={() => setForgotMode(false)}>
@@ -191,11 +176,11 @@ const Login = () => {
                     </div>
                   </div>
                   <div className="flex justify-end">
-                    <button type="button" onClick={() => setForgotMode(true)} className="text-sm text-primary hover:underline">
+                    <button type="button" onClick={() => setForgotMode(true)} className="text-sm text-[#1D44E8] hover:underline">
                       Mot de passe oublié ?
                     </button>
                   </div>
-                  <Button type="submit" className="w-full h-11 gradient-primary" disabled={isLoading}>
+                  <Button type="submit" className="w-full h-11 bg-[#1D44E8] hover:bg-[#0F2899] text-white" disabled={isLoading}>
                     {isLoading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Connexion...</> : 'Se connecter'}
                   </Button>
                 </form>

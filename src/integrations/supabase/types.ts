@@ -125,6 +125,81 @@ export type Database = {
         }
         Relationships: []
       }
+      decoders: {
+        Row: {
+          assigned_at: string | null
+          assigned_order_id: string | null
+          carton_no: string
+          created_at: string
+          id: string
+          pays_id: string
+          product_id: string | null
+          serial_number: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          assigned_at?: string | null
+          assigned_order_id?: string | null
+          carton_no: string
+          created_at?: string
+          id?: string
+          pays_id: string
+          product_id?: string | null
+          serial_number: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          assigned_at?: string | null
+          assigned_order_id?: string | null
+          carton_no?: string
+          created_at?: string
+          id?: string
+          pays_id?: string
+          product_id?: string | null
+          serial_number?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "decoders_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "decoders_assigned_order_id_fkey"
+            columns: ["assigned_order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          }
+        ]
+      }
+      voucher_formule_prices: {
+        Row: {
+          formule: Database["public"]["Enums"]["voucher_formule"]
+          prix_achat: number
+          prix_vente: number
+          updated_at: string
+        }
+        Insert: {
+          formule: Database["public"]["Enums"]["voucher_formule"]
+          prix_achat?: number
+          prix_vente?: number
+          updated_at?: string
+        }
+        Update: {
+          formule?: Database["public"]["Enums"]["voucher_formule"]
+          prix_achat?: number
+          prix_vente?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       documents: {
         Row: {
           category: string
@@ -271,28 +346,31 @@ export type Database = {
           created_at: string
           id: string
           order_id: string
-          product_id: string
+          product_id: string | null
           product_name: string
           quantity: number
           unit_price: number
+          voucher_formule: Database["public"]["Enums"]["voucher_formule"] | null
         }
         Insert: {
           created_at?: string
           id?: string
           order_id: string
-          product_id: string
+          product_id?: string | null
           product_name: string
           quantity: number
           unit_price: number
+          voucher_formule?: Database["public"]["Enums"]["voucher_formule"] | null
         }
         Update: {
           created_at?: string
           id?: string
           order_id?: string
-          product_id?: string
+          product_id?: string | null
           product_name?: string
           quantity?: number
           unit_price?: number
+          voucher_formule?: Database["public"]["Enums"]["voucher_formule"] | null
         }
         Relationships: [
           {
@@ -317,6 +395,7 @@ export type Database = {
           client_type: string
           created_at: string
           created_by: string | null
+          created_by_role: string | null
           delivery_confirmation_note: string | null
           delivery_confirmation_status: string | null
           delivery_confirmed_at: string | null
@@ -354,6 +433,7 @@ export type Database = {
           client_type: string
           created_at?: string
           created_by?: string | null
+          created_by_role?: string | null
           delivery_confirmation_note?: string | null
           delivery_confirmation_status?: string | null
           delivery_confirmed_at?: string | null
@@ -391,6 +471,7 @@ export type Database = {
           client_type?: string
           created_at?: string
           created_by?: string | null
+          created_by_role?: string | null
           delivery_confirmation_note?: string | null
           delivery_confirmation_status?: string | null
           delivery_confirmed_at?: string | null
@@ -463,7 +544,7 @@ export type Database = {
           id: string
           is_active: boolean
           name: string
-          pays_id: string
+          pays_id: string | null
           prix_achat: number
           prix_vente: number
           reference: string
@@ -480,7 +561,7 @@ export type Database = {
           id?: string
           is_active?: boolean
           name: string
-          pays_id: string
+          pays_id?: string | null
           prix_achat?: number
           prix_vente?: number
           reference: string
@@ -497,7 +578,7 @@ export type Database = {
           id?: string
           is_active?: boolean
           name?: string
-          pays_id?: string
+          pays_id?: string | null
           prix_achat?: number
           prix_vente?: number
           reference?: string
