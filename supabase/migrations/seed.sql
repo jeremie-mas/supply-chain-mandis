@@ -1,4 +1,121 @@
 -- =====================================================================
+-- Ne conserver que les 3 produits du catalogue :
+--   STB-B29H (Décodeur), KIT-PARABOLE (Kit Parabole), VOUCHER (Voucher).
+-- À exécuter APRÈS seed_3_produits_globaux.sql.
+--
+-- Les produits déjà référencés par une commande ne peuvent pas être
+-- supprimés (clé étrangère order_items) : on les désactive à la place.
+-- Les autres sont supprimés définitivement.
+-- =====================================================================
+
+-- 1) Désactiver les produits hors-catalogue déjà liés à une commande
+UPDATE public.products
+   SET is_active = false, updated_at = now()
+ WHERE reference NOT IN ('STB-B29H','KIT-PARABOLE','VOUCHER')
+   AND id IN (SELECT DISTINCT product_id FROM public.order_items);
+
+-- 2) Supprimer les produits hors-catalogue non référencés
+DELETE FROM public.products
+ WHERE reference NOT IN ('STB-B29H','KIT-PARABOLE','VOUCHER')
+   AND id NOT IN (SELECT DISTINCT product_id FROM public.order_items);
+
+-- 3) S'assurer que le produit Voucher est générique (formule choisie à la commande)
+UPDATE public.products
+   SET voucher_formule = NULL, updated_at = now()
+ WHERE reference = 'VOUCHER';
+
+
+
+
+
+-- =====================================================================
+-- RESET DU CATALOGUE — repartir d'EXACTEMENT 3 produits globaux.
+--   STB-B29H (Décodeur), KIT-PARABOLE (Kit Parabole), VOUCHER (Voucher).
+-- Mêmes références pour tous les pays (produits globaux, pays_id = NULL).
+--
+-- ⚠️ DESTRUCTIF : supprime les lignes de commande (order_items) et les
+--    accès produits rattachés aux ANCIENS produits. Réservé à une base de
+--    test. À exécuter APRÈS « supabase migration up » (pays_id nullable).
+-- =====================================================================
+
+BEGIN;
+
+-- 1) S'assurer que les 3 produits canoniques existent (en global)
+INSERT INTO public.products
+  (name, reference, category, sous_type, description, prix_achat, prix_vente, unite, colisage, pays_id, is_active)
+VALUES
+  ('Décodeur STB', 'STB-B29H', 'Décodeur', 'STB',
+   'Décodeur New World TV (modèle B29H)', 0, 0, 'carton', '20 décodeurs / carton', NULL, true),
+  ('Kit Parabole', 'KIT-PARABOLE', 'Kit Parabole', NULL,
+   'Kit parabole complet', 0, 0, 'pièce', NULL, NULL, true),
+  ('Voucher', 'VOUCHER', 'Voucher', NULL,
+   'Voucher / code promotionnel', 0, 0, 'pièce', NULL, NULL, true)
+ON CONFLICT (reference) DO UPDATE
+  SET name = EXCLUDED.name, category = EXCLUDED.category, sous_type = EXCLUDED.sous_type,
+      unite = EXCLUDED.unite, colisage = EXCLUDED.colisage,
+      pays_id = NULL, is_active = true, updated_at = now();
+
+-- 2) Détacher / supprimer les données rattachées aux ANCIENS produits
+--    (tout ce qui n'est pas l'un des 3 produits conservés)
+DELETE FROM public.order_items
+ WHERE product_id NOT IN (
+   SELECT id FROM public.products WHERE reference IN ('STB-B29H','KIT-PARABOLE','VOUCHER')
+ );
+
+DELETE FROM public.client_product_access
+ WHERE product_id NOT IN (
+   SELECT id FROM public.products WHERE reference IN ('STB-B29H','KIT-PARABOLE','VOUCHER')
+ );
+
+-- 3) Supprimer les anciens produits
+--    (le stock est supprimé en cascade ; les décodeurs voient leur product_id mis à NULL)
+DELETE FROM public.products
+ WHERE reference NOT IN ('STB-B29H','KIT-PARABOLE','VOUCHER');
+
+-- 4) Le produit Voucher est générique (la formule est choisie à la commande)
+UPDATE public.products SET voucher_formule = NULL, updated_at = now()
+ WHERE reference = 'VOUCHER';
+
+COMMIT;
+
+-- Vérification : doit renvoyer 3 lignes
+-- SELECT reference, name, is_active FROM public.products ORDER BY reference;
+
+
+
+
+-- =====================================================================
+-- Catalogue : 3 produits globaux (communs à tous les pays, pays_id = NULL).
+-- À exécuter APRÈS la migration 20260608150000_products_global.sql.
+-- Idempotent : ON CONFLICT (reference) met à jour le produit en global.
+-- =====================================================================
+
+INSERT INTO public.products
+  (name, reference, category, sous_type, description, prix_achat, prix_vente, unite, colisage, pays_id, is_active)
+VALUES
+  ('Décodeur STB', 'STB-B29H', 'Décodeur', 'STB',
+   'Décodeur New World TV (modèle B29H)', 0, 0, 'carton', '20 décodeurs / carton', NULL, true),
+  ('Kit Parabole', 'KIT-PARABOLE', 'Kit Parabole', NULL,
+   'Kit parabole complet', 0, 0, 'pièce', NULL, NULL, true),
+  ('Voucher', 'VOUCHER', 'Voucher', NULL,
+   'Voucher / code promotionnel', 0, 0, 'pièce', NULL, NULL, true)
+ON CONFLICT (reference) DO UPDATE
+  SET name      = EXCLUDED.name,
+      category  = EXCLUDED.category,
+      sous_type = EXCLUDED.sous_type,
+      unite     = EXCLUDED.unite,
+      colisage  = EXCLUDED.colisage,
+      pays_id   = NULL,                 -- bascule en produit global
+      is_active = true,
+      updated_at = now();
+
+
+
+
+
+
+
+-- =====================================================================
 -- Import des décodeurs STB (Togo) — 26 cartons × 20 = 520 décodeurs
 -- Source : INVENTAIRE DU STOCK STB AVEC LES SN.xlsx
 -- Rattache chaque décodeur à son carton (NO) et au produit STB-B29H (si présent).
@@ -529,3 +646,98 @@ VALUES
   ('B29H2201L09796','0114','tg',(SELECT id FROM public.products WHERE reference='STB-B29H'),'en_stock'),
   ('B29H2201L09845','0114','tg',(SELECT id FROM public.products WHERE reference='STB-B29H'),'en_stock')
 ON CONFLICT (serial_number) DO NOTHING;
+
+
+
+
+
+-- =====================================================================
+-- Lignes de stock pour que les produits physiques apparaissent dans Stocks.
+-- Crée une ligne de stock par pays pour le Décodeur et le Kit Parabole
+-- (quantité 0 par défaut, à ajuster). Idempotent.
+--
+-- Le Voucher n'est PAS géré ici : son stock réel = table `vouchers`
+-- (compté côté app comme « vouchers disponibles »).
+--
+-- À exécuter APRÈS seed_3_produits_globaux.sql / reset_catalog_to_3.sql.
+-- Ne touche pas au stock décodeur Togo existant (26 cartons) grâce au
+-- ON CONFLICT DO NOTHING.
+-- =====================================================================
+
+INSERT INTO public.stock (product_id, quantite, entrepot, pays_id)
+SELECT p.id, 0, 'Entrepôt principal', pays.id
+FROM public.products p
+CROSS JOIN public.pays
+WHERE p.reference IN ('STB-B29H', 'KIT-PARABOLE')
+ON CONFLICT (product_id, pays_id) DO NOTHING;
+
+
+
+
+
+
+-- =====================================================================
+-- Mise à jour du stock — Décodeurs STB (Togo)
+-- Source : « INVENTAIRE DU STOCK STB AVEC LES SN.xlsx »
+-- Contenu du fichier : 26 cartons × 20 décodeurs = 520 décodeurs (modèle B29H…).
+--
+-- IMPORTANT : le stock des décodeurs est compté EN CARTONS (cohérent avec
+-- les seuils d'alerte de l'application : vigilance ≤150, alerte ≤100, urgence ≤50).
+-- On enregistre donc une quantité de 26 cartons.
+--
+-- À exécuter une fois sur la base (psql / Studio SQL editor).
+-- Idempotent : relançable sans créer de doublon de produit ni de stock.
+-- =====================================================================
+
+DO $$
+DECLARE
+  v_product_id uuid;
+  v_pays       text    := 'tg';                 -- Togo
+  v_reference  text    := 'STB-B29H';           -- ⚠️ adaptez à votre référence réelle si différente
+  v_cartons    integer := 26;                   -- 26 cartons (= 520 décodeurs)
+BEGIN
+  -- 1) Produit décodeur GLOBAL (pays_id NULL) : récupéré par référence, créé sinon
+  SELECT id INTO v_product_id
+    FROM public.products
+   WHERE reference = v_reference;
+
+  IF v_product_id IS NULL THEN
+    INSERT INTO public.products
+      (name, reference, category, sous_type, description, unite, colisage, pays_id, is_active)
+    VALUES
+      ('Décodeur STB', v_reference, 'Décodeur', 'STB',
+       'Décodeur New World TV (modèle B29H)', 'carton', '20 décodeurs / carton',
+       NULL, true)                              -- produit global
+    RETURNING id INTO v_product_id;
+  ELSE
+    -- on s'assure que l'unité et le colisage sont cohérents
+    UPDATE public.products
+       SET unite = 'carton',
+           colisage = '20 décodeurs / carton',
+           updated_at = now()
+     WHERE id = v_product_id;
+  END IF;
+
+  -- 2) Stock = 26 cartons (contrainte UNIQUE(product_id, pays_id))
+  INSERT INTO public.stock (product_id, quantite, entrepot, pays_id)
+  VALUES (v_product_id, v_cartons, 'Entrepôt principal', v_pays)
+  ON CONFLICT (product_id, pays_id)
+  DO UPDATE SET quantite = EXCLUDED.quantite,
+                updated_at = now();
+
+  -- 3) Mouvement d'ajustement (traçabilité dans l'historique des stocks)
+  INSERT INTO public.stock_movements
+    (product_id, type, quantite, unite, raison, user_name, pays_id)
+  VALUES
+    (v_product_id, 'ajustement', v_cartons, 'carton',
+     'Inventaire STB : 26 cartons / 520 décodeurs (fichier INVENTAIRE DU STOCK STB AVEC LES SN)',
+     'Import inventaire', v_pays);
+
+  RAISE NOTICE 'Stock décodeur STB (Togo) mis à jour : % cartons (520 décodeurs).', v_cartons;
+END $$;
+
+-- ---------------------------------------------------------------------
+-- NOTE — Kits paraboles : aucun ne figure dans ce fichier (ils se saisissent
+-- en nombre simple). Pour mettre à jour leur stock, dupliquez le bloc ci-dessus
+-- avec category = 'Kit Parabole', unite = 'pièce', et la quantité voulue.
+-- ---------------------------------------------------------------------

@@ -1,4 +1,7 @@
+// @ts-ignore: unresolved remote module in this environment
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+declare const Deno: any;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
