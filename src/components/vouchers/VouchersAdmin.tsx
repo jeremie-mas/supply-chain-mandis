@@ -64,40 +64,6 @@ const VouchersAdmin = () => {
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(emptyForm);
 
-  const [prices, setPrices] = useState<Record<Formule, { prix_achat: number; prix_vente: number }>>({
-    friendly: { prix_achat: 0, prix_vente: 0 },
-    queen: { prix_achat: 0, prix_vente: 0 },
-    king: { prix_achat: 0, prix_vente: 0 },
-  });
-  const [savingPrices, setSavingPrices] = useState(false);
-
-  const fetchPrices = async () => {
-    const { data } = await supabase.from('voucher_formule_prices').select('*');
-    if (data) {
-      setPrices(prev => {
-        const next = { ...prev };
-        data.forEach(r => { next[r.formule] = { prix_achat: r.prix_achat, prix_vente: r.prix_vente }; });
-        return next;
-      });
-    }
-  };
-
-  useEffect(() => { fetchPrices(); }, []);
-
-  const savePrices = async () => {
-    setSavingPrices(true);
-    const rows = (['friendly', 'queen', 'king'] as Formule[]).map(f => ({
-      formule: f, prix_achat: prices[f].prix_achat, prix_vente: prices[f].prix_vente, updated_at: new Date().toISOString(),
-    }));
-    const { error } = await supabase.from('voucher_formule_prices').upsert(rows, { onConflict: 'formule' });
-    if (error) toast({ title: 'Erreur', description: error.message, variant: 'destructive' });
-    else toast({ title: 'Tarifs enregistrés' });
-    setSavingPrices(false);
-  };
-
-  const setPrice = (f: Formule, field: 'prix_achat' | 'prix_vente', value: number) =>
-    setPrices(prev => ({ ...prev, [f]: { ...prev[f], [field]: value } }));
-
   // Liste paginée + filtrée côté serveur (évite la limite de 1000 lignes).
   const fetchVouchers = async () => {
     setLoading(true);
@@ -199,34 +165,6 @@ const VouchersAdmin = () => {
           <div><p className="text-2xl font-bold">{used}</p><p className="text-sm text-muted-foreground">Utilisés</p></div>
         </CardContent></Card>
       </div>
-
-      {/* Tarifs par formule */}
-      <Card>
-        <div className="p-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="font-semibold text-foreground">Tarifs par formule</h3>
-              <p className="text-sm text-muted-foreground">Prix de vente appliqué à la commande selon la formule choisie.</p>
-            </div>
-            <Button onClick={savePrices} disabled={savingPrices}>{savingPrices ? 'Enregistrement...' : 'Enregistrer les tarifs'}</Button>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {(['king', 'queen', 'friendly'] as Formule[]).map(f => (
-              <div key={f} className="rounded-lg border border-border p-4 space-y-3">
-                <Badge variant="outline" className="text-sm">{FORMULE_LABELS[f]}</Badge>
-                <div className="space-y-1">
-                  <Label className="text-xs">Prix d'achat (F CFA)</Label>
-                  <Input type="number" value={prices[f].prix_achat} onChange={e => setPrice(f, 'prix_achat', parseInt(e.target.value) || 0)} />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">Prix de vente (F CFA)</Label>
-                  <Input type="number" value={prices[f].prix_vente} onChange={e => setPrice(f, 'prix_vente', parseInt(e.target.value) || 0)} />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </Card>
 
       <Card>
         <div className="p-6">

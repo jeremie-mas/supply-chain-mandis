@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Package, ArrowRight, Shield, BarChart3, Truck, Users } from 'lucide-react';
-import { ROLES_CONFIG } from '@/types/auth';
+
 
 const Index = () => {
   const features = [
@@ -28,15 +28,13 @@ const Index = () => {
     }
   ];
 
-  const roles = Object.entries(ROLES_CONFIG).slice(0, 6);
-
   return (
     <div className="min-h-screen bg-background">
       {/* Header */}
       <header className="border-b border-border bg-card">
         <div className="container mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="bg-[#1D44E8] rounded-lg px-3 py-1.5">
-            <img src="/nw-logo.png" alt="New World TV" className="h-8 w-auto object-contain" style={{ filter: 'brightness(0) invert(1)' }} />
+          <div className="bg-white rounded-lg px-3 py-1.5">
+            <img src="/nw-logo.png" alt="New World TV" className="h-8 w-auto object-contain" />
           </div>
           <Button asChild className="bg-[#1D44E8] hover:bg-[#0F2899] text-white">
             <Link to="/login">Se connecter</Link>
@@ -45,27 +43,44 @@ const Index = () => {
       </header>
 
       {/* Hero Section */}
-      <section className="py-20 px-4">
-        <div className="container mx-auto text-center">
-          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#1D44E8]/10 text-[#1D44E8] text-sm font-medium mb-6">
-            <Package className="h-4 w-4" />
-            Solution de gestion supply chain
+      <section className="relative overflow-hidden bg-[#06101E] min-h-[90vh] flex items-center">
+        {/* Image principale plein fond */}
+        <div className="absolute inset-0">
+          <img
+            src="/hero-1.jpg"
+            alt=""
+            className="w-full h-full object-cover object-center opacity-40"
+          />
+          {/* Voile uniforme pour lisibilité du texte centré */}
+          <div className="absolute inset-0 bg-[#06101E]/70" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#06101E] via-transparent to-[#06101E]/60" />
+        </div>
+
+        <div className="container mx-auto px-4 relative z-10">
+          <div className="max-w-3xl mx-auto flex flex-col items-center text-center">
+            <div className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 text-white/80 text-xs font-semibold uppercase tracking-widest mb-8 backdrop-blur-sm">
+              <Package className="h-3.5 w-3.5" />
+              Solution de gestion supply chain
+            </div>
+
+            <h1 className="text-4xl md:text-6xl font-black text-white mb-6 leading-tight">
+              Gérez votre chaîne<br />
+              d'approvisionnement<br />
+              <span className="text-[#1D44E8]">avec simplicité</span>
+            </h1>
+
+            <p className="text-lg text-white/65 max-w-xl mx-auto mb-10 leading-relaxed">
+              Une plateforme complète pour gérer vos stocks, commandes, livraisons et équipes
+              avec des rôles personnalisés pour chaque membre.
+            </p>
+
+            <Button size="lg" asChild className="bg-[#1D44E8] hover:bg-[#0F2899] text-white h-13 px-8 font-bold rounded-full">
+              <Link to="/login">
+                Accéder à la plateforme
+                <ArrowRight className="ml-2 h-5 w-5" />
+              </Link>
+            </Button>
           </div>
-          <h1 className="text-4xl md:text-6xl font-bold text-foreground mb-6 leading-tight">
-            Gérez votre chaîne<br />
-            d'approvisionnement<br />
-            <span className="text-[#1D44E8]">avec simplicité</span>
-          </h1>
-          <p className="text-xl text-muted-foreground max-w-2xl mx-auto mb-8">
-            Une plateforme complète pour gérer vos stocks, commandes, livraisons et équipes
-            avec des rôles personnalisés pour chaque membre.
-          </p>
-          <Button size="lg" asChild className="bg-[#1D44E8] hover:bg-[#0F2899] text-white h-12 px-8">
-            <Link to="/login">
-              Accéder à la plateforme
-              <ArrowRight className="ml-2 h-5 w-5" />
-            </Link>
-          </Button>
         </div>
       </section>
 
@@ -96,7 +111,6 @@ const Index = () => {
         </div>
       </section>
 
-
       {/* CTA */}
       <section className="py-20 px-4">
         <div className="container mx-auto">
@@ -118,8 +132,8 @@ const Index = () => {
       {/* Footer */}
       <footer className="border-t border-border py-8 px-4">
         <div className="container mx-auto flex flex-col md:flex-row items-center justify-between gap-4">
-          <div className="bg-[#1D44E8] rounded-lg px-2.5 py-1.5">
-            <img src="/nw-logo.png" alt="New World TV" className="h-6 w-auto object-contain" style={{ filter: 'brightness(0) invert(1)' }} />
+          <div className="bg-white rounded-lg px-2.5 py-1.5">
+            <img src="/nw-logo.png" alt="New World TV" className="h-6 w-auto object-contain" />
           </div>
           <p className="text-sm text-muted-foreground">
             © 2026 New World TV — by Mandi's Africa. Tous droits réservés.

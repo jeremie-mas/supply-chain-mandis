@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import * as XLSX from 'xlsx';
 import { useAuth } from '@/contexts/AuthContext';
 import { PAYS_LIST } from '@/types/auth';
 import { supabase } from '@/integrations/supabase/client';
@@ -14,18 +15,57 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Package, Search, Eye, Tag, Layers, DollarSign, Plus, Pencil, Trash2 } from 'lucide-react';
+import { Package, Search, Eye, Tag, Layers, DollarSign, Plus, Pencil, Trash2, Upload } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import { isVoucherManager, isFieldPartnerRole } from '@/lib/roles';
-import VouchersAdmin from '@/components/vouchers/VouchersAdmin';
-import MyVouchers from '@/components/vouchers/MyVouchers';
-import DecodersList from '@/components/decoders/DecodersList';
 import type { Tables, TablesInsert, TablesUpdate } from '@/integrations/supabase/types';
 
 type Product = Tables<'products'>;
 
 const formatCFA = (amount: number) => amount.toLocaleString('fr-FR') + ' F CFA';
+
+const DECODER_ROLE_LABELS: Record<string, string> = {
+  client_grossiste: 'Grossiste',
+  point_de_vente: 'PDV',
+  boutique: 'Boutique',
+};
+
+const FORMULE_LABELS: Record<string, string> = {
+  friendly: 'Friendly',
+  queen: 'Queen',
+  king: 'King',
+};
+
+const IMPORTABLE_CATEGORIES = new Map([
+  ['decodeur', 'Décodeur'],
+  ['decodeurs', 'Décodeur'],
+  ['kit parabole', 'Kit Parabole'],
+  ['kits parabole', 'Kit Parabole'],
+  ['voucher', 'Voucher'],
+  ['vouchers', 'Voucher'],
+]);
+
+const normalize = (value: unknown) => String(value ?? '')
+  .trim()
+  .toLocaleLowerCase('fr-FR')
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '');
+
+const getImportValue = (row: Record<string, unknown>, ...keys: string[]) => {
+  const entries = Object.entries(row);
+  for (const key of keys) {
+    const found = entries.find(([column]) => normalize(column) === normalize(key));
+    if (found && found[1] !== '') return found[1];
+  }
+  return '';
+};
+
+const parseAmount = (value: unknown) => {
+  if (typeof value === 'number') return value;
+  const parsed = Number(String(value ?? '').replace(/[^0-9,-]/g, '').replace(',', '.'));
+  return Number.isFinite(parsed) ? Math.round(parsed) : 0;
+};
+
+const parseBoolean = (value: unknown) => !['non', 'no', 'false', '0', 'inactif'].includes(normalize(value));
 
 const emptyForm = {
   name: '', reference: '', category: '', description: '', prix_achat: 0, prix_vente: 0,
@@ -46,6 +86,11 @@ const Products = () => {
   const [deleteTarget, setDeleteTarget] = useState<Product | null>(null);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(emptyForm);
+  const [voucherPrices, setVoucherPrices] = useState<Record<string, number>>({});
+  const [decoderPrices, setDecoderPrices] = useState<Array<{ role: string; prix_carton: number }>>([]);
+  const [importing, setImporting] = useState(false);
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const canImportProducts = ['responsable_ventes', 'administrateur', 'manager_general', 'directeur_operations'].includes(user?.role || '');
 
   const fetchProducts = async () => {
     setLoading(true);
@@ -58,6 +103,26 @@ const Products = () => {
   };
 
   useEffect(() => { fetchProducts(); }, [selectedPaysId]);
+
+  useEffect(() => {
+    const fetchSpecialPrices = async () => {
+      const [vRes, dRes] = await Promise.all([
+        supabase.from('voucher_formule_prices').select('formule, prix_vente'),
+        supabase.from('decoder_role_prices').select('role, prix_carton'),
+      ]);
+      if (vRes.data) {
+        const obj: Record<string, number> = {};
+        vRes.data.forEach(r => { obj[r.formule] = r.prix_vente; });
+        setVoucherPrices(obj);
+      }
+      if (dRes.data) {
+        setDecoderPrices(
+          dRes.data.filter(d => ['client_grossiste', 'point_de_vente', 'boutique'].includes(d.role))
+        );
+      }
+    };
+    fetchSpecialPrices();
+  }, []);
 
   const openCreate = () => {
     setEditingProduct(null);
@@ -114,6 +179,67 @@ const Products = () => {
     setDeleteTarget(null);
   };
 
+  const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    setImporting(true);
+    try {
+      const workbook = XLSX.read(await file.arrayBuffer());
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
+      const records = new Map<string, TablesInsert<'products'>>();
+      let ignored = 0;
+
+      for (const row of rows) {
+        const name = String(getImportValue(row, 'nom', 'name', 'produit')).trim();
+        const reference = String(getImportValue(row, 'reference', 'ref')).trim();
+        const categoryRaw = normalize(getImportValue(row, 'categorie', 'category'));
+        const category = IMPORTABLE_CATEGORIES.get(categoryRaw);
+
+        if (!name || !reference || !category) {
+          ignored++;
+          continue;
+        }
+
+        records.set(reference.toLowerCase(), {
+          name,
+          reference,
+          category,
+          sous_type: String(getImportValue(row, 'sous_type', 'sous-type', 'type') || '').trim() || null,
+          description: String(getImportValue(row, 'description') || '').trim() || null,
+          prix_achat: parseAmount(getImportValue(row, 'prix_achat', 'prix achat', 'purchase_price')),
+          prix_vente: parseAmount(getImportValue(row, 'prix_vente', 'prix vente', 'sale_price')),
+          unite: String(getImportValue(row, 'unite', 'unité') || 'pièce').trim(),
+          colisage: String(getImportValue(row, 'colisage', 'conditionnement') || '').trim() || null,
+          pays_id: null,
+          is_active: parseBoolean(getImportValue(row, 'actif', 'is_active', 'statut')),
+        });
+      }
+
+      if (!records.size) {
+        toast({ title: 'Aucune ligne valide', description: 'Colonnes requises : nom, référence, catégorie. Catégories acceptées : Décodeur, Kit Parabole, Voucher.', variant: 'destructive' });
+        return;
+      }
+
+      const { error } = await supabase
+        .from('products')
+        .upsert([...records.values()], { onConflict: 'reference' });
+      if (error) throw error;
+
+      toast({
+        title: 'Import du catalogue terminé',
+        description: `${records.size} produit(s) créé(s) ou mis à jour${ignored ? `, ${ignored} ligne(s) ignorée(s)` : ''}.`,
+      });
+      await fetchProducts();
+    } catch (error) {
+      toast({ title: 'Import impossible', description: error instanceof Error ? error.message : 'Le fichier ne peut pas être lu.', variant: 'destructive' });
+    } finally {
+      setImporting(false);
+      if (importInputRef.current) importInputRef.current.value = '';
+    }
+  };
+
   const filtered = products.filter(p => {
     const matchSearch = p.name.toLowerCase().includes(search.toLowerCase()) || p.reference.toLowerCase().includes(search.toLowerCase());
     const matchCategory = categoryFilter === 'all' || p.category === categoryFilter;
@@ -133,11 +259,6 @@ const Products = () => {
 
   const updateField = (key: string, value: string | number | boolean) => setForm(prev => ({ ...prev, [key]: value }));
 
-  const showVoucherAdmin = isVoucherManager(user?.role);
-  const showMyVouchers = isFieldPartnerRole(user?.role);
-  const showDecoders = isVoucherManager(user?.role) || user?.role === 'responsable_logistique';
-  const hasVoucherTabs = showVoucherAdmin || showMyVouchers || showDecoders;
-
   const catalog = (
     <div className="space-y-6">
       <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
@@ -145,10 +266,26 @@ const Products = () => {
           <h1 className="text-2xl font-bold text-foreground">Catalogue Produits</h1>
           <p className="text-muted-foreground">Gestion du catalogue et des tarifs</p>
         </div>
-        {v('btn_ajouter') && (
-          <Button onClick={openCreate}><Plus className="h-4 w-4 mr-2" />Ajouter un produit</Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          {canImportProducts && (
+            <>
+              <Input ref={importInputRef} type="file" accept=".csv,.xlsx,.xls" className="hidden" onChange={handleImportFile} />
+              <Button variant="outline" onClick={() => importInputRef.current?.click()} disabled={importing}>
+                <Upload className="h-4 w-4 mr-2" />{importing ? 'Import en cours...' : 'Importer CSV / Excel'}
+              </Button>
+            </>
+          )}
+          {v('btn_ajouter') && (
+            <Button onClick={openCreate}><Plus className="h-4 w-4 mr-2" />Ajouter un produit</Button>
+          )}
+        </div>
       </div>
+
+      {canImportProducts && (
+        <p className="-mt-3 text-xs text-muted-foreground">
+          Format : nom, référence, catégorie, prix_achat, prix_vente, unité, colisage, sous_type, description, actif. Une référence existante est mise à jour.
+        </p>
+      )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         {v('kpi_total_produits') && <Card><CardContent className="p-4 flex items-center gap-4">
@@ -217,8 +354,24 @@ const Products = () => {
                       </TableCell>}
                       {v('category') && <TableCell><Badge variant="outline">{product.category}</Badge></TableCell>}
                       {v('pays_id') && <TableCell className="text-sm">{getPaysName(product.pays_id)}</TableCell>}
-                      {v('prix_achat') && <TableCell className="text-right text-sm">{formatCFA(product.prix_achat)}</TableCell>}
-                      {v('prix_vente') && <TableCell className="text-right font-semibold text-sm">{formatCFA(product.prix_vente)}</TableCell>}
+                      {v('prix_achat') && <TableCell className="text-right text-sm">
+                        {(product.category === 'Décodeur' || product.category === 'Voucher') ? <span className="text-muted-foreground">—</span> : formatCFA(product.prix_achat)}
+                      </TableCell>}
+                      {v('prix_vente') && <TableCell className="text-right font-semibold text-sm">
+                        {product.category === 'Décodeur' ? (
+                          <div className="space-y-0.5 text-xs font-normal">
+                            {decoderPrices.map(d => (
+                              <div key={d.role}><span className="text-muted-foreground">{DECODER_ROLE_LABELS[d.role]}:</span> {formatCFA(d.prix_carton)}<span className="text-muted-foreground">/carton</span></div>
+                            ))}
+                          </div>
+                        ) : product.category === 'Voucher' ? (
+                          <div className="space-y-0.5 text-xs font-normal">
+                            {(['friendly', 'queen', 'king'] as const).filter(f => voucherPrices[f]).map(f => (
+                              <div key={f}><span className="text-muted-foreground">{FORMULE_LABELS[f]}:</span> {formatCFA(voucherPrices[f])}</div>
+                            ))}
+                          </div>
+                        ) : formatCFA(product.prix_vente)}
+                      </TableCell>}
                       {v('marge') && <TableCell className="text-right"><Badge variant={margin > 50 ? 'default' : 'secondary'}>{margin}%</Badge></TableCell>}
                       <TableCell><Badge variant={product.is_active ? 'default' : 'secondary'}>{product.is_active ? 'Actif' : 'Inactif'}</Badge></TableCell>
                       <TableCell className="text-right space-x-1">
@@ -362,22 +515,7 @@ const Products = () => {
     </div>
   );
 
-  if (!hasVoucherTabs) return catalog;
-
-  return (
-    <Tabs defaultValue="catalogue" className="space-y-6">
-      <TabsList>
-        <TabsTrigger value="catalogue">Catalogue</TabsTrigger>
-        {showDecoders && <TabsTrigger value="decodeurs">Décodeurs</TabsTrigger>}
-        {showVoucherAdmin && <TabsTrigger value="vouchers">Vouchers</TabsTrigger>}
-        {showMyVouchers && <TabsTrigger value="mes-vouchers">Mes Vouchers</TabsTrigger>}
-      </TabsList>
-      <TabsContent value="catalogue">{catalog}</TabsContent>
-      {showDecoders && <TabsContent value="decodeurs"><DecodersList /></TabsContent>}
-      {showVoucherAdmin && <TabsContent value="vouchers"><VouchersAdmin /></TabsContent>}
-      {showMyVouchers && <TabsContent value="mes-vouchers"><MyVouchers /></TabsContent>}
-    </Tabs>
-  );
+  return catalog;
 };
 
 export default Products;

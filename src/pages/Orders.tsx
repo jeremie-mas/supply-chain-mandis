@@ -15,10 +15,11 @@ import { Label } from '@/components/ui/label';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Separator } from '@/components/ui/separator';
 import { Textarea } from '@/components/ui/textarea';
-import { ShoppingCart, Search, Plus, Clock, CheckCircle, AlertTriangle, XCircle, Truck, Eye, Package, CreditCard, ShieldCheck, PackageCheck, AlertOctagon, Upload, Send } from 'lucide-react';
+import { ShoppingCart, Search, Plus, Clock, CheckCircle, AlertTriangle, XCircle, Truck, Eye, Package, CreditCard, ShieldCheck, PackageCheck, AlertOctagon, Upload, Send, Download } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import type { Tables } from '@/integrations/supabase/types';
 import { flowLabelForRole, PAY_BEFORE_DELIVERY_ROLES, DELIVER_BEFORE_PAY_ROLES, CAN_DEFER_PAYMENT_ROLES } from '@/lib/orderFlow';
+import { exportPDF } from '@/lib/export-utils';
 import { LocalityValue, CommercialTerrainLocalitySelector } from '@/components/LocalitySelector';
 
 type OrderRow = Tables<'orders'>;
@@ -65,6 +66,7 @@ const Orders = () => {
   const [orders, setOrders] = useState<OrderWithItems[]>([]);
   const [products, setProducts] = useState<ProductRow[]>([]);
   const [voucherPrices, setVoucherPrices] = useState<Record<string, number>>({});
+  const [decoderCartonPrice, setDecoderCartonPrice] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -76,7 +78,7 @@ const Orders = () => {
   const [newClientType, setNewClientType] = useState<'grossiste' | 'boutique'>('grossiste');
   const [newItems, setNewItems] = useState<{ product_id: string; quantity: number; voucher_formule?: string }[]>([{ product_id: '', quantity: 1 }]);
   const [newLocality, setNewLocality] = useState<LocalityValue>({});
-  const needsLocality = user?.role === 'commercial_terrain';
+  const needsLocality = user?.role === 'commercial_terrain' || user?.role === 'responsable_regional';
 
   // Comptable validation
   const [validatePay, setValidatePay] = useState<OrderWithItems | null>(null);
@@ -127,7 +129,17 @@ const Orders = () => {
     }
   };
 
-  useEffect(() => { fetchOrders(); fetchProducts(); fetchVoucherPrices(); }, [selectedPaysId, user?.id, user?.role]);
+  const fetchDecoderPrice = async () => {
+    if (!user?.role) return;
+    const { data } = await supabase
+      .from('decoder_role_prices')
+      .select('prix_carton')
+      .eq('role', user.role)
+      .maybeSingle();
+    if (data) setDecoderCartonPrice(data.prix_carton);
+  };
+
+  useEffect(() => { fetchOrders(); fetchProducts(); fetchVoucherPrices(); fetchDecoderPrice(); }, [selectedPaysId, user?.id, user?.role]);
 
   useEffect(() => {
     const channel = supabase.channel('orders-changes')
@@ -172,8 +184,11 @@ const Orders = () => {
       const isVoucher = product.category === 'Voucher';
       const formuleLabel = isVoucher && item.voucher_formule ? ` ${item.voucher_formule.toUpperCase()}` : '';
       // Prix selon la formule pour un voucher, sinon prix du produit.
+      const isDecoder = product.category === 'Décodeur';
       const unitPrice = isVoucher && item.voucher_formule && voucherPrices[item.voucher_formule] != null
         ? voucherPrices[item.voucher_formule]
+        : isDecoder && decoderCartonPrice != null
+        ? decoderCartonPrice
         : product.prix_vente;
       total += unitPrice * item.quantity;
       itemsToInsert.push({
@@ -329,6 +344,31 @@ const Orders = () => {
     fetchOrders();
   };
 
+  const handleDownloadBonCommande = (order: OrderWithItems) => {
+    const columns = [
+      { header: 'Produit', key: 'product_name' },
+      { header: 'Qté', key: 'qty' },
+      { header: 'Prix unitaire', key: 'unit_price' },
+      { header: 'Total ligne', key: 'total_line' },
+    ];
+    const data = (order.order_items || []).map(item => ({
+      product_name: item.product_name,
+      qty: String(item.quantity),
+      unit_price: `${item.unit_price.toLocaleString()} F CFA`,
+      total_line: `${(item.unit_price * item.quantity).toLocaleString()} F CFA`,
+    }));
+    const paysNom = PAYS_LIST.find(p => p.id === order.pays_id)?.nom || order.pays_id;
+    exportPDF(
+      `Bon de commande — ${order.order_number}`,
+      `Client : ${order.client} | Pays : ${paysNom} | Date : ${new Date(order.created_at).toLocaleDateString('fr-FR')}`,
+      data,
+      columns,
+      `bon-commande-${order.order_number}`,
+      { totals: { 'TOTAL': `${order.total.toLocaleString()} F CFA` } }
+    );
+    toast({ title: 'Bon de commande téléchargé', description: `${order.order_number} exporté en PDF` });
+  };
+
   const v = isColumnVisible;
 
   return (
@@ -386,7 +426,12 @@ const Orders = () => {
                         <Select value={item.product_id} onValueChange={val => { const updated = [...newItems]; updated[idx] = { ...updated[idx], product_id: val, voucher_formule: undefined }; setNewItems(updated); }}>
                           <SelectTrigger><SelectValue placeholder="Produit" /></SelectTrigger>
                           <SelectContent>
-                            {products.map(p => <SelectItem key={p.id} value={p.id}>{p.name}{p.sous_type ? ` ${p.sous_type}` : ''} — {formatCFA(p.prix_vente)}</SelectItem>)}
+                            {products.map(p => {
+                              const isDecoder = p.category === 'Décodeur';
+                              const displayPrice = isDecoder && decoderCartonPrice != null ? decoderCartonPrice : p.prix_vente;
+                              const unit = isDecoder ? '/carton' : '';
+                              return <SelectItem key={p.id} value={p.id}>{p.name}{p.sous_type ? ` ${p.sous_type}` : ''} — {formatCFA(displayPrice)}{unit}</SelectItem>;
+                            })}
                           </SelectContent>
                         </Select>
                       </div>
@@ -599,6 +644,11 @@ const Orders = () => {
                   </div>
                 </div>
                 {selectedOrder.notes && (<><Separator /><div><h4 className="font-semibold mb-1">Notes</h4><p className="text-sm text-muted-foreground">{selectedOrder.notes}</p></div></>)}
+
+                <Separator />
+                <Button variant="outline" className="w-full" onClick={() => handleDownloadBonCommande(selectedOrder)}>
+                  <Download className="mr-2 h-4 w-4" /> Télécharger le bon de commande
+                </Button>
 
                 {/* Statut paiement / livraison récap */}
                 <Separator />

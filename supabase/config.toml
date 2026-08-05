@@ -1,1 +1,4 @@
 project_id = "fblayckjauwrrqgwabxk"
+
+[functions.scm-assistant]
+verify_jwt = false

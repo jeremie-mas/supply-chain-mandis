@@ -49,7 +49,7 @@ function statusBadge(s: string) {
 export default function Subscriptions() {
   const { user } = useAuth();
   const role = user?.role;
-  const isCreator = ['point_de_vente', 'boutique', 'commercial_terrain', 'vendeur'].includes(role || '');
+  const isCreator = ['point_de_vente', 'boutique', 'commercial_terrain', 'vendeur', 'responsable_regional'].includes(role || '');
   const isValidator = ['manager_general', 'directeur_operations', 'responsable_ventes', 'administrateur', 'responsable_regional'].includes(role || '');
   const isOpsCountry = role === 'responsable_operations_pays';
 
@@ -95,6 +95,17 @@ export default function Subscriptions() {
     }
     const { error } = await supabase.from('subscriptions').update(payload).eq('id', id);
     if (error) return toast.error(error.message);
+
+    // Sync voucher status
+    const sub = rows.find(r => r.id === id);
+    if (sub?.voucher_id) {
+      if (next === 'validee') {
+        await supabase.from('vouchers').update({ status: 'utilise' }).eq('id', sub.voucher_id);
+      } else if (next === 'refusee') {
+        await supabase.from('vouchers').update({ status: 'disponible' }).eq('id', sub.voucher_id);
+      }
+    }
+
     toast.success('Mise à jour effectuée');
     load();
   };
@@ -142,6 +153,7 @@ export default function Subscriptions() {
                       <TableHead>Type</TableHead>
                       <TableHead>Client</TableHead>
                       <TableHead>Décodeur</TableHead>
+                      <TableHead>Voucher</TableHead>
                       <TableHead>Formule</TableHead>
                       <TableHead>Durée</TableHead>
                       <TableHead>Statut</TableHead>
@@ -157,6 +169,7 @@ export default function Subscriptions() {
                         <TableCell><Badge variant="secondary">{KIND_LABEL[r.kind as Kind]}</Badge></TableCell>
                         <TableCell className="font-medium">{r.client_name}</TableCell>
                         <TableCell className="font-mono text-xs">{r.decoder_number || '—'}</TableCell>
+                        <TableCell className="font-mono text-xs">{r.voucher_number || '—'}</TableCell>
                         <TableCell>{r.formula || '—'}</TableCell>
                         <TableCell>{r.duration || '—'}</TableCell>
                         <TableCell>{statusBadge(r.status)}</TableCell>
@@ -216,13 +229,11 @@ function SubscriptionFormDialog({ onClose }: { onClose: () => void }) {
   const allowedKinds: Kind[] = useMemo(() => {
     if (user?.role === 'point_de_vente') return ['pdv'];
     if (user?.role === 'vendeur') return ['showroom'];
-    return ['boutique']; // boutique + commercial_terrain
+    return ['boutique']; // boutique + commercial_terrain + responsable_regional
   }, [user?.role]);
 
   const [kind, setKind] = useState<Kind>(allowedKinds[0] || defaultKindForRole(user?.role));
   const [submitting, setSubmitting] = useState(false);
-  // Pour une boutique, le nom de la boutique et la localité sont déduits
-  // automatiquement du compte connecté (plus besoin de les saisir).
   const autoShopName = `${user?.firstName || ''} ${user?.lastName || ''}`.trim();
   const autoLocality = user?.localite || '';
   const [form, setForm] = useState<Record<string, any>>({
@@ -231,7 +242,26 @@ function SubscriptionFormDialog({ onClose }: { onClose: () => void }) {
   });
   const [photo, setPhoto] = useState<File | null>(null);
   const [locality, setLocality] = useState<LocalityValue>({});
-  const isCommercialTerrain = user?.role === 'commercial_terrain';
+  const isCommercialTerrain = user?.role === 'commercial_terrain' || user?.role === 'responsable_regional';
+
+  // Vouchers disponibles pour ce pays
+  const [availableVouchers, setAvailableVouchers] = useState<Array<{ id: string; voucher_number: string; formule: string; value: number }>>([]);
+  const [selectedVoucherId, setSelectedVoucherId] = useState('');
+
+  useEffect(() => {
+    const fetchVouchers = async () => {
+      if (!user?.paysId) return;
+      const { data } = await supabase
+        .from('vouchers')
+        .select('id, voucher_number, formule, value')
+        .eq('status', 'disponible')
+        .eq('pays_id', user.paysId)
+        .order('formule')
+        .limit(200);
+      setAvailableVouchers(data || []);
+    };
+    fetchVouchers();
+  }, [user?.paysId]);
 
   const setF = (k: string, v: any) => setForm(prev => ({ ...prev, [k]: v }));
 
@@ -239,6 +269,7 @@ function SubscriptionFormDialog({ onClose }: { onClose: () => void }) {
     if (!user) return;
     if (!form.client_name) return toast.error('Le nom du client est requis');
     if (!form.decoder_number) return toast.error('Le numéro de décodeur est requis');
+    if (!selectedVoucherId) return toast.error('Sélectionnez un voucher pour cet abonnement');
     setSubmitting(true);
     try {
       let photo_url: string | null = null;
@@ -246,13 +277,13 @@ function SubscriptionFormDialog({ onClose }: { onClose: () => void }) {
         const path = `${user.id}/${Date.now()}_${photo.name.replace(/[^a-zA-Z0-9.]/g, '_')}`;
         const { error: upErr } = await supabase.storage.from('subscriptions').upload(path, photo);
         if (upErr) throw upErr;
-        // Store the storage path; signed URLs are generated at view time (bucket is private).
         photo_url = path;
       }
       if (isCommercialTerrain && !locality.canton) {
         toast.error('Sélectionnez le canton de votre zone d\'intervention');
         setSubmitting(false); return;
       }
+      const selectedVoucher = availableVouchers.find(v => v.id === selectedVoucherId);
       const { error } = await supabase.from('subscriptions').insert({
         kind,
         pays_id: user.paysId || 'tg',
@@ -271,8 +302,12 @@ function SubscriptionFormDialog({ onClose }: { onClose: () => void }) {
         locality_commune: locality.commune || null,
         locality_canton: locality.canton || null,
         locality_name: locality.localite || null,
+        voucher_id: selectedVoucherId,
+        voucher_number: selectedVoucher?.voucher_number || null,
       } as any);
       if (error) throw error;
+      // Marquer le voucher comme attribué
+      await supabase.from('vouchers').update({ status: 'attribue' }).eq('id', selectedVoucherId);
       toast.success('Abonnement enregistré — en attente de validation');
       onClose();
     } catch (e: any) {
@@ -351,6 +386,23 @@ function SubscriptionFormDialog({ onClose }: { onClose: () => void }) {
           </>
         )}
 
+        <Field label="Voucher *" full>
+          <Select value={selectedVoucherId} onValueChange={setSelectedVoucherId}>
+            <SelectTrigger>
+              <SelectValue placeholder={availableVouchers.length === 0 ? 'Aucun voucher disponible' : 'Sélectionner un voucher...'} />
+            </SelectTrigger>
+            <SelectContent>
+              {availableVouchers.map(v => (
+                <SelectItem key={v.id} value={v.id}>
+                  {v.voucher_number} — {v.formule.charAt(0).toUpperCase() + v.formule.slice(1)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {availableVouchers.length === 0 && (
+            <p className="text-xs text-destructive mt-1">Aucun voucher disponible pour ce pays. Veuillez en approvisionner d'abord.</p>
+          )}
+        </Field>
         <Field label="Photo de la pièce" full>
           <Input type="file" accept="image/*" onChange={e => setPhoto(e.target.files?.[0] || null)} />
         </Field>

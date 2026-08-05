@@ -98,6 +98,7 @@ type FieldOrder = {
   payment_status: string | null;
   created_at: string;
   delivery_confirmation_status: string | null;
+  pays_id: string | null;
 };
 
 type ShipOrder = {
@@ -162,7 +163,7 @@ const Deliveries = () => {
     setFieldLoading(true);
     const { data } = await supabase
       .from('orders')
-      .select('id, order_number, total, status, payment_status, created_at, delivery_confirmation_status')
+      .select('id, order_number, total, status, payment_status, created_at, delivery_confirmation_status, pays_id')
       .eq('created_by', user.id)
       .order('created_at', { ascending: false });
     setFieldOrders((data as FieldOrder[]) || []);
@@ -220,7 +221,42 @@ const Deliveries = () => {
       delivery_photo_url: photoUrl,
       delivery_confirmed_at: new Date().toISOString(),
     };
-    if (confirmStatus === 'conforme') updates.status = 'livree';
+    if (confirmStatus === 'conforme') {
+      updates.status = 'livree';
+      // Créer les mouvements de sortie de stock pour chaque article
+      const { data: items } = await supabase
+        .from('order_items')
+        .select('product_id, quantity, products(category, unite)')
+        .eq('order_id', confirmOrder.id);
+      if (items && items.length > 0) {
+        const paysId = confirmOrder.pays_id || user?.paysId || '';
+        const userName = user ? `${user.firstName} ${user.lastName}` : 'Système';
+        for (const item of items) {
+          const prod = (item as any).products;
+          const unite = prod?.category === 'Décodeur' ? 'carton' : (prod?.unite || 'pièce');
+          await supabase.from('stock_movements').insert({
+            product_id: item.product_id,
+            type: 'sortie',
+            quantite: item.quantity,
+            unite,
+            raison: `Livraison confirmée — ${confirmOrder.order_number}`,
+            user_name: userName,
+            pays_id: paysId,
+          });
+          const { data: stockRow } = await supabase
+            .from('stock')
+            .select('id, quantite')
+            .eq('product_id', item.product_id)
+            .eq('pays_id', paysId)
+            .maybeSingle();
+          if (stockRow) {
+            await supabase.from('stock')
+              .update({ quantite: Math.max(0, stockRow.quantite - item.quantity) })
+              .eq('id', stockRow.id);
+          }
+        }
+      }
+    }
     await supabase.from('orders').update(updates).eq('id', confirmOrder.id);
     setConfirmSubmitting(false);
     const mustPay = canDeferPayment && confirmStatus === 'conforme';

@@ -24,6 +24,13 @@ import {
 } from 'lucide-react';
 import { useViewSettings } from '@/hooks/useModuleAccess';
 import { exportPDF } from '@/lib/export-utils';
+
+const MOBILE_MONEY_LABELS: Record<string, string> = {
+  orange: 'Orange Money',
+  mtn: 'MTN MoMo',
+  moov: 'Moov Money',
+  wave: 'Wave',
+};
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
@@ -302,6 +309,41 @@ const Payments = () => {
     toast({ title: 'Paiement rejeté', description: `Commande ${order.order_number}.` });
     setSelectedPayment(null);
     loadOrders();
+  };
+
+  const getMethodLabel = (payment: Payment) => {
+    if (payment.method === 'mobile_money' && payment.operator) {
+      return MOBILE_MONEY_LABELS[payment.operator] || 'Mobile Money';
+    }
+    return methodConfig[payment.method].label;
+  };
+
+  const handleDownloadInvoice = (payment: Payment) => {
+    const methodLabel = getMethodLabel(payment);
+    const columns = [
+      { header: 'Champ', key: 'field' },
+      { header: 'Valeur', key: 'value' },
+    ];
+    const rows: { field: string; value: string }[] = [
+      { field: 'N° Paiement', value: payment.id },
+      { field: 'Client', value: payment.client },
+      { field: 'Méthode', value: methodLabel },
+      { field: 'Montant', value: `${payment.amount.toLocaleString()} F CFA` },
+      { field: 'Statut', value: statusConfig[payment.status].label },
+      { field: 'Date', value: payment.submittedAt || payment.date },
+    ];
+    if (payment.phone) rows.push({ field: 'Numéro émetteur', value: payment.phone });
+    if (payment.reference) rows.push({ field: 'Référence transaction', value: payment.reference });
+    if (payment.validatedBy) rows.push({ field: 'Validé par', value: payment.validatedBy });
+    if (payment.validatedAt) rows.push({ field: 'Date validation', value: payment.validatedAt });
+    exportPDF(
+      `Reçu de paiement — ${payment.id}`,
+      `Client : ${payment.client} | ${methodLabel}`,
+      rows,
+      columns,
+      `facture-${payment.id}`
+    );
+    toast({ title: 'Facture téléchargée', description: `Reçu ${payment.id} exporté en PDF` });
   };
 
   const handleDownloadBordereau = (brd: Bordereau) => {
@@ -648,7 +690,7 @@ const Payments = () => {
                         {v('client') && <TableCell className="font-medium">{payment.client}</TableCell>}
                         {v('methode') && <TableCell>
                           <span className="inline-flex items-center gap-1.5 text-sm">
-                            <mc.icon className="h-3.5 w-3.5 text-muted-foreground" />{mc.label}
+                            <mc.icon className="h-3.5 w-3.5 text-muted-foreground" />{getMethodLabel(payment)}
                           </span>
                         </TableCell>}
                         {v('statut') && <TableCell>
@@ -670,6 +712,9 @@ const Payments = () => {
                                 <CheckCircle className="h-4 w-4" />
                               </Button>
                             )}
+                            <Button variant="ghost" size="icon" onClick={(e) => { e.stopPropagation(); handleDownloadInvoice(payment); }}>
+                              <Download className="h-4 w-4" />
+                            </Button>
                             <Button variant="ghost" size="icon" onClick={(e) => { e.stopPropagation(); setSelectedPayment(payment); }}>
                               <Eye className="h-4 w-4" />
                             </Button>
@@ -800,7 +845,7 @@ const Payments = () => {
                     <div><p className="text-sm text-muted-foreground">Commande</p><p className="font-mono font-medium">{selectedPayment.orderId}</p></div>
                     <div><p className="text-sm text-muted-foreground">Client</p><p className="font-medium">{selectedPayment.client}</p></div>
                     <div><p className="text-sm text-muted-foreground">Date</p><p className="font-medium">{selectedPayment.date}</p></div>
-                    <div><p className="text-sm text-muted-foreground">Méthode</p><p className="font-medium flex items-center gap-1.5"><mc.icon className="h-4 w-4" />{mc.label}</p></div>
+                    <div><p className="text-sm text-muted-foreground">Méthode</p><p className="font-medium flex items-center gap-1.5"><mc.icon className="h-4 w-4" />{getMethodLabel(selectedPayment)}</p></div>
                   </div>
                   <Separator />
                   <div className="flex items-center justify-between">
@@ -857,6 +902,10 @@ const Payments = () => {
                       <div><p className="text-sm font-medium mb-1">Notes</p><p className="text-sm text-muted-foreground">{selectedPayment.notes}</p></div>
                     </>
                   )}
+                  <Separator />
+                  <Button variant="outline" className="w-full" onClick={() => handleDownloadInvoice(selectedPayment)}>
+                    <Download className="mr-2 h-4 w-4" /> Télécharger la facture
+                  </Button>
                   {selectedPayment.status === 'en_attente' && (
                     <>
                       <Separator />

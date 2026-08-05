@@ -1,8 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import * as XLSX from 'xlsx';
 import { useAuth } from '@/contexts/AuthContext';
 import { PAYS_LIST } from '@/types/auth';
-import { CLIENT_ROLES } from '@/lib/roles';
+import { CLIENT_ROLES, isVoucherManager } from '@/lib/roles';
 import { getStockAlert } from '@/lib/stockAlerts';
+import VouchersAdmin from '@/components/vouchers/VouchersAdmin';
+import DecodersList from '@/components/decoders/DecodersList';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent } from '@/components/ui/card';
 import { useViewSettings } from '@/hooks/useModuleAccess';
@@ -15,7 +18,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
-import { BoxIcon, Search, Plus, ArrowUpRight, ArrowDownRight, AlertTriangle, Package, TrendingDown, RefreshCw } from 'lucide-react';
+import { BoxIcon, Search, Plus, ArrowUpRight, ArrowDownRight, AlertTriangle, Package, TrendingDown, RefreshCw, Upload } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import type { Tables } from '@/integrations/supabase/types';
 
@@ -44,6 +47,10 @@ const Inventory = () => {
   const [categoryFilter, setCategoryFilter] = useState('all');
 
   const isSelfOrderer = !!user && CLIENT_ROLES.includes(user.role);
+  const showDecoders = isVoucherManager(user?.role) || user?.role === 'responsable_logistique';
+  const showVouchers = isVoucherManager(user?.role);
+  const [importing, setImporting] = useState(false);
+  const importInputRef = useRef<HTMLInputElement>(null);
   const [receivedStock, setReceivedStock] = useState<ReceivedItem[]>([]);
   const [movementOpen, setMovementOpen] = useState(false);
   const [mvtProduct, setMvtProduct] = useState('');
@@ -192,6 +199,64 @@ const Inventory = () => {
     fetchData();
   };
 
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImporting(true);
+    try {
+      const buffer = await file.arrayBuffer();
+      const workbook = XLSX.read(buffer);
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json<Record<string, string | number>>(sheet, { defval: '' });
+
+      const paysId = selectedPaysId !== 'all' ? selectedPaysId : (user?.paysId || '');
+      if (!paysId) {
+        toast({ title: 'Pays requis', description: 'Sélectionnez un pays pour importer du stock.', variant: 'destructive' });
+        setImporting(false);
+        if (importInputRef.current) importInputRef.current.value = '';
+        return;
+      }
+
+      let ok = 0; let skipped = 0;
+      for (const row of rows) {
+        const ref = String(row['reference'] ?? row['ref'] ?? row['produit'] ?? row['nom'] ?? row['name'] ?? '').trim();
+        const qty = parseInt(String(row['quantite'] ?? row['quantité'] ?? row['qty'] ?? '0'));
+        if (!ref || isNaN(qty) || qty <= 0) { skipped++; continue; }
+
+        const product = allProducts.find(p =>
+          p.reference.toLowerCase() === ref.toLowerCase() ||
+          p.name.toLowerCase() === ref.toLowerCase()
+        );
+        if (!product) { skipped++; continue; }
+
+        const unite = product.category === 'Décodeur' ? 'carton' : product.unite;
+        const userName = user ? `${user.firstName} ${user.lastName}` : 'Import';
+
+        const { error: mvtErr } = await supabase.from('stock_movements').insert({
+          product_id: product.id, type: 'entree', quantite: qty, unite,
+          raison: `Import fichier — ${file.name}`, user_name: userName, pays_id: paysId,
+        });
+        if (mvtErr) { skipped++; continue; }
+
+        const existing = stockItems.find(s => s.product_id === product.id && s.pays_id === paysId);
+        const newQte = (existing?.quantite ?? 0) + qty;
+        if (existing) {
+          await supabase.from('stock').update({ quantite: newQte }).eq('id', existing.id);
+        } else {
+          await supabase.from('stock').insert({ product_id: product.id, quantite: newQte, pays_id: paysId, entrepot: 'Entrepôt principal' });
+        }
+        ok++;
+      }
+
+      if (ok > 0) { toast({ title: 'Import réussi', description: `${ok} ligne(s) importée(s) en stock.` }); fetchData(); }
+      if (skipped > 0) toast({ title: `${skipped} ligne(s) ignorée(s)`, description: 'Référence introuvable ou quantité invalide.', variant: 'destructive' });
+    } catch {
+      toast({ title: 'Erreur', description: 'Impossible de lire le fichier.', variant: 'destructive' });
+    }
+    setImporting(false);
+    if (importInputRef.current) importInputRef.current.value = '';
+  };
+
   // ── Vue self-orderer : stock reçu sur livraisons confirmées ─────────────
   if (isSelfOrderer) {
     return (
@@ -245,6 +310,17 @@ const Inventory = () => {
           <h1 className="text-2xl font-bold text-foreground">Gestion des Stocks</h1>
           <p className="text-muted-foreground">Suivi des entrées/sorties par produit et par pays</p>
         </div>
+        <div className="flex items-center gap-2">
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".csv,.xlsx,.xls"
+            className="hidden"
+            onChange={handleImportFile}
+          />
+          <Button variant="outline" onClick={() => importInputRef.current?.click()} disabled={importing}>
+            <Upload className="mr-2 h-4 w-4" />{importing ? 'Import...' : 'Importer CSV/Excel'}
+          </Button>
         <Dialog open={movementOpen} onOpenChange={setMovementOpen}>
           <DialogTrigger asChild>
             <Button className="gradient-primary"><Plus className="mr-2 h-4 w-4" /> Nouveau mouvement</Button>
@@ -301,6 +377,7 @@ const Inventory = () => {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+        </div>
       </div>
 
       {/* Stats */}
@@ -337,6 +414,8 @@ const Inventory = () => {
               <Badge variant="destructive" className="ml-2 h-5 w-5 p-0 flex items-center justify-center text-[10px]">{lowStockItems.length}</Badge>
             )}
           </TabsTrigger>
+          {showDecoders && <TabsTrigger value="decodeurs">Décodeurs</TabsTrigger>}
+          {showVouchers && <TabsTrigger value="vouchers">Vouchers</TabsTrigger>}
         </TabsList>
 
         {/* Stock actuel */}
@@ -485,6 +564,20 @@ const Inventory = () => {
             </div>
           </Card>
         </TabsContent>
+
+        {/* Décodeurs */}
+        {showDecoders && (
+          <TabsContent value="decodeurs">
+            <DecodersList />
+          </TabsContent>
+        )}
+
+        {/* Vouchers */}
+        {showVouchers && (
+          <TabsContent value="vouchers">
+            <VouchersAdmin />
+          </TabsContent>
+        )}
       </Tabs>
     </div>
   );

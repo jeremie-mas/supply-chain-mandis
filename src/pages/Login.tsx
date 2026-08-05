@@ -63,15 +63,14 @@ const Login = () => {
         
         <div className="relative z-10 flex flex-col justify-center px-12 text-white">
         {!collapsed && (
-          <div className="mb-10">
-            {/* Logo New World seul, en grand */}
+          <div className="mb-6 relative inline-block">
             <img
               src="/nw-logo.png"
               alt="New World TV"
-              className="h-28 w-auto max-w-[340px] object-contain"
+              className="h-20 w-auto max-w-[280px] object-contain"
               style={{ filter: 'brightness(0) invert(1)' }}
             />
-            <p className="text-[11px] italic text-white/60 mt-1 tracking-wider">by MANDI'S AFRICA</p>
+            <p className="absolute bottom-0 right-0 text-[12px] italic text-white/65 tracking-wide leading-none">by MANDI'S AFRICA</p>
           </div>
         )}
           <h1 className="text-4xl font-bold mb-4 leading-tight">
@@ -99,15 +98,15 @@ const Login = () => {
       <div className="flex-1 flex items-center justify-center p-8 bg-background">
         <div className="w-full max-w-md">
           <div className="lg:hidden flex flex-col items-center mb-8">
-            <div className="bg-[#1D44E8] rounded-xl px-5 py-3">
+            <div className="relative inline-block bg-[#1D44E8] rounded-xl px-5 py-3">
               <img
                 src="/nw-logo.png"
                 alt="New World TV"
-                className="h-14 w-auto object-contain"
+                className="h-10 w-auto object-contain"
                 style={{ filter: 'brightness(0) invert(1)' }}
               />
+              <p className="absolute bottom-1 right-2 text-[11px] italic text-white/65 tracking-wide leading-none">by MANDI'S AFRICA</p>
             </div>
-            <p className="text-[10px] italic text-muted-foreground mt-1 tracking-wider">by MANDI'S AFRICA</p>
           </div>
 
           <Card className="border-0 shadow-xl animate-scale-in">

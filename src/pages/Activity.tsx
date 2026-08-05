@@ -253,7 +253,7 @@ const Activity = () => {
               <p>Aucune activité trouvée</p>
             </div>
           ) : (
-            <ScrollArea className="max-h-[60vh]">
+            <ScrollArea className="h-[60vh]">
               <div className="divide-y divide-border">
                 {paginated.map(l => {
                   const mcfg = MODULE_CFG[l.module] || { label: l.module, icon: History, color: 'text-muted-foreground' };

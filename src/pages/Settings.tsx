@@ -12,8 +12,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import {
   Settings as SettingsIcon, Shield, Eye, EyeOff, LayoutDashboard, Loader2,
-  User, Users, Globe, CheckCircle2, XCircle, Search, Power, Wifi,
+  User, Users, Globe, CheckCircle2, XCircle, Search, Power, Wifi, DollarSign, Save, Info,
 } from 'lucide-react';
+import { Separator } from '@/components/ui/separator';
 import { useToast } from '@/hooks/use-toast';
 import { useRealtimeSettings } from '@/hooks/useRealtimeSync';
 import UsersAdmin from './UsersAdmin';
@@ -42,6 +43,18 @@ const SECTIONS = [
   { key: 'finance', label: 'Finance & Rapports', icon: Eye },
   { key: 'admin', label: 'Administration', icon: SettingsIcon },
 ];
+
+const FORMULE_LABELS: Record<string, string> = {
+  friendly: 'Friendly',
+  queen: 'Queen',
+  king: 'King',
+};
+const DECODER_ROLE_LABELS: Record<string, string> = {
+  client_grossiste: 'Grossiste',
+  point_de_vente: 'PDV',
+  boutique: 'Boutique',
+  commercial_terrain: 'Commercial terrain',
+};
 
 // Colonnes / KPI réellement contrôlables par module (alignées sur les clés
 // effectivement utilisées dans chaque page via isColumnVisible). Seuls les
@@ -100,17 +113,45 @@ const MODULE_COLUMNS: Record<string, { key: string; label: string }[]> = {
     { key: 'commande', label: 'N° Commande' },
     { key: 'client', label: 'Client' },
     { key: 'montant', label: 'Montant' },
-    { key: 'methode', label: 'Méthode' },
+    { key: 'methode', label: 'Méthode / Opérateur' },
     { key: 'statut', label: 'Statut' },
     { key: 'date', label: 'Date' },
     { key: 'kpi_total_paiements', label: 'KPI Total paiements' },
     { key: 'kpi_valides', label: 'KPI Validés' },
     { key: 'kpi_en_attente', label: 'KPI En attente' },
     { key: 'kpi_rejetes', label: 'KPI Rejetés' },
+    { key: 'btn_telecharger_facture', label: '🔘 Bouton Télécharger facture' },
+    { key: 'btn_valider', label: '🔘 Bouton Valider paiement' },
+  ],
+  deliveries: [
+    { key: 'order_number', label: 'N° Commande' },
+    { key: 'client', label: 'Client' },
+    { key: 'status', label: 'Statut' },
+    { key: 'pays_id', label: 'Pays' },
+    { key: 'date', label: 'Date' },
+    { key: 'kpi_en_cours', label: 'KPI En cours' },
+    { key: 'kpi_livrees', label: 'KPI Livrées' },
+    { key: 'kpi_conformes', label: 'KPI Conformes' },
+    { key: 'btn_confirmer', label: '🔘 Bouton Confirmer livraison' },
+  ],
+  subscriptions: [
+    { key: 'client_name', label: 'Client' },
+    { key: 'formule', label: 'Formule' },
+    { key: 'montant', label: 'Montant' },
+    { key: 'status', label: 'Statut' },
+    { key: 'voucher_number', label: 'N° Voucher' },
+    { key: 'date_debut', label: 'Date début' },
+    { key: 'pays_id', label: 'Pays' },
+    { key: 'kpi_total', label: 'KPI Total abonnements' },
+    { key: 'kpi_en_attente', label: 'KPI En attente' },
+    { key: 'kpi_valides', label: 'KPI Validés' },
+    { key: 'kpi_mensuels', label: 'KPI Abonnements ce mois' },
+    { key: 'btn_nouveau', label: '🔘 Bouton Nouvel abonnement' },
   ],
 };
 
 const EDITABLE_ROLES: UserRole[] = [
+  'responsable_regional',
   'responsable_operations_pays',
   'responsable_ventes',
   'comptable',
@@ -126,6 +167,8 @@ const EDITABLE_ROLES: UserRole[] = [
 interface ModuleAccessRow { id: string; role: string; module_key: string; is_enabled: boolean; }
 interface ViewSettingRow { id: string; role: string; module_key: string; column_key: string; is_visible: boolean; user_id?: string | null; }
 interface UserOption { id: string; userId: string; firstName: string; lastName: string; email: string; role: UserRole; }
+interface VoucherPrice { formule: string; prix_achat: number; prix_vente: number; }
+interface DecoderPrice { role: string; prix_unite: number; prix_carton: number; }
 
 const Settings = () => {
   const { toast } = useToast();
@@ -139,8 +182,13 @@ const Settings = () => {
   const [selectedUserId, setSelectedUserId] = useState<string>('');
   const [roleSearch, setRoleSearch] = useState('');
   const [colSearch, setColSearch] = useState('');
+  const [voucherPrices, setVoucherPrices] = useState<VoucherPrice[]>([]);
+  const [decoderPrices, setDecoderPrices] = useState<DecoderPrice[]>([]);
+  const [editVoucher, setEditVoucher] = useState<Record<string, string>>({});
+  const [editDecoder, setEditDecoder] = useState<Record<string, { unite: string; carton: string }>>({});
+  const [savingPrices, setSavingPrices] = useState(false);
 
-  useEffect(() => { fetchAll(); }, []);
+  useEffect(() => { fetchAll(); fetchPricing(); }, []);
 
   const fetchAll = async (silent = false) => {
     if (!silent) setLoading(true);
@@ -166,6 +214,51 @@ const Settings = () => {
       setSelectedUserId(prev => prev || (mapped.length > 0 ? mapped[0].userId : ''));
     }
     if (!silent) setLoading(false);
+  };
+
+  const fetchPricing = async () => {
+    const [{ data: vp }, { data: dp }] = await Promise.all([
+      supabase.from('voucher_formule_prices').select('formule, prix_achat, prix_vente').order('formule'),
+      supabase.from('decoder_role_prices').select('role, prix_unite, prix_carton').order('role'),
+    ]);
+    if (vp) {
+      setVoucherPrices(vp as VoucherPrice[]);
+      const ev: Record<string, string> = {};
+      (vp as VoucherPrice[]).forEach(p => { ev[p.formule] = String(p.prix_vente); });
+      setEditVoucher(ev);
+    }
+    if (dp) {
+      setDecoderPrices(dp as DecoderPrice[]);
+      const ed: Record<string, { unite: string; carton: string }> = {};
+      (dp as DecoderPrice[]).forEach(p => { ed[p.role] = { unite: String(p.prix_unite), carton: String(p.prix_carton) }; });
+      setEditDecoder(ed);
+    }
+  };
+
+  const savePricing = async () => {
+    setSavingPrices(true);
+    try {
+      for (const p of voucherPrices) {
+        const newVal = parseInt(editVoucher[p.formule] || '0', 10);
+        if (!isNaN(newVal) && newVal !== p.prix_vente) {
+          await supabase.from('voucher_formule_prices').update({ prix_vente: newVal }).eq('formule', p.formule);
+        }
+      }
+      for (const p of decoderPrices) {
+        const ed = editDecoder[p.role];
+        if (!ed) continue;
+        const newUnite = parseInt(ed.unite || '0', 10);
+        const newCarton = parseInt(ed.carton || '0', 10);
+        if (!isNaN(newUnite) && !isNaN(newCarton) && (newUnite !== p.prix_unite || newCarton !== p.prix_carton)) {
+          await supabase.from('decoder_role_prices').update({ prix_unite: newUnite, prix_carton: newCarton }).eq('role', p.role);
+        }
+      }
+      await fetchPricing();
+      toast({ title: 'Tarifs mis à jour', description: 'Les prix ont été enregistrés.' });
+    } catch (err: any) {
+      toast({ title: 'Erreur', description: err.message, variant: 'destructive' });
+    }
+    setSavingPrices(false);
   };
 
   // Garde la page synchronisée si un autre admin modifie les réglages en direct.
@@ -319,10 +412,21 @@ const Settings = () => {
           <TabsTrigger value="countries" className="flex items-center gap-2">
             <Globe className="h-4 w-4" /> Pays
           </TabsTrigger>
+          <TabsTrigger value="pricing" className="flex items-center gap-2">
+            <DollarSign className="h-4 w-4" /> Tarification
+          </TabsTrigger>
         </TabsList>
 
         {/* ── TAB 1 : ACCÈS AUX MODULES ── */}
         <TabsContent value="modules" className="space-y-4">
+          {/* Admin bypass note */}
+          <div className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50/50 px-4 py-3 text-sm text-blue-700 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-300">
+            <Info className="h-4 w-4 mt-0.5 shrink-0" />
+            <span>
+              Les rôles <strong>Administrateur</strong>, <strong>Manager Général</strong> et <strong>Directeur des Opérations</strong> ont
+              toujours accès à <strong>tous les modules</strong> et <strong>toutes les vues</strong>, sans exception, quelle que soit la configuration ci-dessous.
+            </span>
+          </div>
           {/* Role search */}
           <div className="relative max-w-xs">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -573,6 +677,94 @@ const Settings = () => {
         {/* ── TAB 4 : PAYS ── */}
         <TabsContent value="countries">
           <Countries />
+        </TabsContent>
+
+        {/* ── TAB 5 : TARIFICATION ── */}
+        <TabsContent value="pricing" className="space-y-6">
+          <div className="flex items-center justify-between">
+            <p className="text-sm text-muted-foreground">
+              Configurez les prix de vente des vouchers et des décodeurs par rôle acheteur.
+            </p>
+            <Button onClick={savePricing} disabled={savingPrices} className="gap-2">
+              {savingPrices ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+              Enregistrer les tarifs
+            </Button>
+          </div>
+
+          {/* Voucher prices */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                <DollarSign className="h-4 w-4 text-muted-foreground" />
+                Prix des vouchers (par formule)
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {(['friendly', 'queen', 'king'] as const).map(formule => (
+                <div key={formule} className="flex items-center justify-between gap-4 rounded-md border px-4 py-3">
+                  <div className="flex-1">
+                    <p className="text-sm font-medium">{FORMULE_LABELS[formule]}</p>
+                    <p className="text-xs text-muted-foreground">Prix de vente unitaire (F CFA)</p>
+                  </div>
+                  <div className="flex items-center gap-2 w-48">
+                    <Input
+                      type="number"
+                      min={0}
+                      value={editVoucher[formule] ?? ''}
+                      onChange={e => setEditVoucher(prev => ({ ...prev, [formule]: e.target.value }))}
+                      className="text-right h-9"
+                    />
+                    <span className="text-xs text-muted-foreground shrink-0">F CFA</span>
+                  </div>
+                </div>
+              ))}
+            </CardContent>
+          </Card>
+
+          {/* Decoder prices */}
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                <DollarSign className="h-4 w-4 text-muted-foreground" />
+                Prix des décodeurs (par rôle acheteur)
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-[1fr_160px_160px] gap-x-4 gap-y-1 text-xs font-semibold text-muted-foreground uppercase tracking-wide px-4 pb-2">
+                <span>Rôle</span>
+                <span className="text-right">Prix unitaire</span>
+                <span className="text-right">Prix carton (×20)</span>
+              </div>
+              <Separator className="mb-3" />
+              <div className="space-y-2">
+                {decoderPrices.map(p => (
+                  <div key={p.role} className="grid grid-cols-[1fr_160px_160px] items-center gap-x-4 rounded-md border px-4 py-3">
+                    <p className="text-sm font-medium">{DECODER_ROLE_LABELS[p.role] ?? p.role}</p>
+                    <div className="flex items-center gap-1">
+                      <Input
+                        type="number"
+                        min={0}
+                        value={editDecoder[p.role]?.unite ?? ''}
+                        onChange={e => setEditDecoder(prev => ({ ...prev, [p.role]: { ...prev[p.role], unite: e.target.value } }))}
+                        className="text-right h-9"
+                      />
+                      <span className="text-[10px] text-muted-foreground shrink-0">F</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Input
+                        type="number"
+                        min={0}
+                        value={editDecoder[p.role]?.carton ?? ''}
+                        onChange={e => setEditDecoder(prev => ({ ...prev, [p.role]: { ...prev[p.role], carton: e.target.value } }))}
+                        className="text-right h-9"
+                      />
+                      <span className="text-[10px] text-muted-foreground shrink-0">F</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
         </TabsContent>
       </Tabs>
     </div>
