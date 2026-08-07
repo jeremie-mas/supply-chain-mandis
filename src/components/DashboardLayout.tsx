@@ -13,6 +13,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import CountrySelector from '@/components/CountrySelector';
 import { useGlobalSearch, SearchResult } from '@/hooks/useGlobalSearch';
 import { useTheme } from '@/hooks/useTheme';
+import { CommandPalette } from '@/components/CommandPalette';
 
 interface DashboardLayoutProps {
   children: ReactNode;
@@ -29,6 +30,7 @@ const DashboardLayout = ({ children }: DashboardLayoutProps) => {
   const navigate = useNavigate();
   const roleConfig = user ? ROLES_CONFIG[user.role] : null;
   const isNWRole = hasNewWorldBranding(user?.role);
+  const [cmdOpen, setCmdOpen] = useState(false);
 
   useEffect(() => {
     const brand = isNWRole ? 'nw' : 'mandis';
@@ -80,6 +82,7 @@ const DashboardLayout = ({ children }: DashboardLayoutProps) => {
 
   return (
     <SidebarProvider>
+      <CommandPalette open={cmdOpen} onOpenChange={setCmdOpen} />
       <div className="min-h-screen flex w-full bg-background">
         <AppSidebar />
         
@@ -94,51 +97,18 @@ const DashboardLayout = ({ children }: DashboardLayoutProps) => {
               
               {/* Global Search */}
               <div ref={searchRef} className="hidden md:block relative">
-                <div className="flex items-center gap-2 bg-muted/50 rounded-lg px-3 py-2 w-72">
-                  <Search className="h-4 w-4 text-muted-foreground" />
-                  <Input 
-                    placeholder="Rechercher commandes, produits..." 
-                    className="border-0 bg-transparent h-auto p-0 focus-visible:ring-0 text-sm"
-                    value={searchQuery}
-                    onChange={(e) => handleSearch(e.target.value)}
-                    onFocus={() => results.length > 0 && setShowResults(true)}
-                  />
-                  {searchLoading && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
-                </div>
-
-                {showResults && results.length > 0 && (
-                  <div className="absolute top-full mt-1 left-0 w-96 bg-popover border border-border rounded-lg shadow-lg z-50">
-                    <ScrollArea className="max-h-80">
-                      <div className="p-2 space-y-1">
-                        {results.map((r) => {
-                          const Icon = typeIcons[r.type] || Package;
-                          return (
-                            <button
-                              key={`${r.type}-${r.id}`}
-                              onClick={() => handleResultClick(r)}
-                              className="w-full flex items-center gap-3 px-3 py-2 rounded-md hover:bg-accent text-left transition-colors"
-                            >
-                              <Icon className="h-4 w-4 text-muted-foreground flex-shrink-0" />
-                              <div className="min-w-0">
-                                <p className="text-sm font-medium text-foreground truncate">{r.title}</p>
-                                <p className="text-xs text-muted-foreground truncate">{r.subtitle}</p>
-                              </div>
-                              <Badge variant="outline" className="ml-auto text-[10px] flex-shrink-0">
-                                {r.type === 'order' ? 'Commande' : r.type === 'product' ? 'Produit' : 'Document'}
-                              </Badge>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </ScrollArea>
+                <button
+                  onClick={() => setCmdOpen(true)}
+                  className="flex items-center justify-between gap-2 bg-muted/60 hover:bg-muted/80 transition-colors border border-border/50 rounded-lg px-3 py-1.5 w-72 text-left"
+                >
+                  <div className="flex items-center gap-2 text-muted-foreground text-sm">
+                    <Search className="h-4 w-4" />
+                    <span>Rechercher...</span>
                   </div>
-                )}
-
-                {showResults && searchQuery.length >= 2 && results.length === 0 && !searchLoading && (
-                  <div className="absolute top-full mt-1 left-0 w-96 bg-popover border border-border rounded-lg shadow-lg z-50 p-4 text-center text-sm text-muted-foreground">
-                    Aucun résultat pour "{searchQuery}"
-                  </div>
-                )}
+                  <kbd className="pointer-events-none inline-flex h-5 select-none items-center gap-1 rounded border border-border bg-background px-1.5 font-mono text-[10px] font-medium text-muted-foreground opacity-100">
+                    <span className="text-xs">⌘</span>K
+                  </kbd>
+                </button>
               </div>
             </div>
 
