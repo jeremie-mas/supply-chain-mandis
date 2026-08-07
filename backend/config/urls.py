@@ -1,0 +1,32 @@
+from django.contrib import admin
+from django.urls import path, include
+from django.conf import settings
+from django.conf.urls.static import static
+
+
+urlpatterns = [
+    path('admin/', admin.site.urls),
+    
+    # API v1 routes
+    path('api/v1/auth/', include('apps.accounts.urls')),
+    path('api/v1/catalog/', include('apps.catalog.urls')),
+    path('api/v1/inventory/', include('apps.inventory.urls')),
+    path('api/v1/orders/', include('apps.orders.urls')),
+    path('api/v1/deliveries/', include('apps.deliveries.urls')),
+    path('api/v1/payments/', include('apps.payments.urls')),
+    path('api/v1/activity/', include('apps.activity.urls')),
+]
+
+try:
+    from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView, SpectacularRedocView
+    urlpatterns += [
+        path('api/schema/', SpectacularAPIView.as_view(), name='schema'),
+        path('api/docs/swagger/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
+        path('api/docs/redoc/', SpectacularRedocView.as_view(url_name='schema'), name='redoc'),
+    ]
+except ImportError:
+    pass
+
+
+if settings.DEBUG:
+    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
