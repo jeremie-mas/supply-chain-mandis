@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { PAYS_LIST } from '@/types/auth';
+import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -16,68 +17,77 @@ import {
 } from 'lucide-react';
 import { exportCSV, exportPDF, formatCFA } from '@/lib/export-utils';
 
-// ─── Mock data (same sources as other pages) ───
+type ReportOrder = { id: string; client: string; statut: string; montant: number; date: string; paiement: string; paysId: string };
+type ReportPayment = { id: string; orderId: string; client: string; amount: number; method: string; status: string; date: string; paysId: string };
+type ReportStock = { reference: string; produit: string; categorie: string; quantite: number; seuil: number; entrepot: string; paysId: string };
 
-const mockPayments = [
-  { id: 'PAY-001', orderId: 'CMD-001', client: 'Entreprise ABC', amount: 2175000, method: 'Virement', status: 'Validé', date: '15 Fév 2026', paysId: 'ci' },
-  { id: 'PAY-002', orderId: 'CMD-002', client: 'Boutique Centre', amount: 455000, method: 'Mobile Money', status: 'Validé', date: '14 Fév 2026', paysId: 'sn' },
-  { id: 'PAY-003', orderId: 'CMD-003', client: 'Société XYZ', amount: 3168750, method: 'Virement', status: 'En attente', date: '14 Fév 2026', paysId: 'ci' },
-  { id: 'PAY-004', orderId: 'CMD-004', client: 'Distribution Pro', amount: 390000, method: 'Chèque', status: 'En attente', date: '13 Fév 2026', paysId: 'ml' },
-  { id: 'PAY-005', orderId: 'CMD-005', client: 'Boutique Nord', amount: 390000, method: 'Espèces', status: 'Validé', date: '12 Fév 2026', paysId: 'bf' },
-  { id: 'PAY-006', orderId: 'CMD-006', client: 'Commerce 123', amount: 812500, method: 'Virement', status: 'Remboursé', date: '11 Fév 2026', paysId: 'sn' },
-  { id: 'PAY-007', orderId: 'CMD-007', client: 'Retail Plus', amount: 828750, method: 'Chèque', status: 'Rejeté', date: '10 Fév 2026', paysId: 'ci' },
-];
-
-const mockStock = [
-  { reference: 'PRD-001', produit: 'Écran LCD 24"', categorie: 'Électronique', quantite: 45, seuil: 20, entrepot: 'Entrepôt A', paysId: 'ci' },
-  { reference: 'PRD-002', produit: 'Clavier mécanique', categorie: 'Accessoires', quantite: 120, seuil: 30, entrepot: 'Entrepôt A', paysId: 'ci' },
-  { reference: 'PRD-003', produit: 'Souris sans fil', categorie: 'Accessoires', quantite: 8, seuil: 25, entrepot: 'Entrepôt B', paysId: 'sn' },
-  { reference: 'PRD-004', produit: 'Câble HDMI 2m', categorie: 'Câblage', quantite: 200, seuil: 50, entrepot: 'Entrepôt A', paysId: 'ml' },
-  { reference: 'PRD-005', produit: 'Disque SSD 500Go', categorie: 'Stockage', quantite: 12, seuil: 15, entrepot: 'Entrepôt B', paysId: 'ci' },
-  { reference: 'PRD-006', produit: 'Webcam HD', categorie: 'Électronique', quantite: 35, seuil: 10, entrepot: 'Entrepôt A', paysId: 'bf' },
-  { reference: 'PRD-007', produit: 'Casque audio', categorie: 'Accessoires', quantite: 3, seuil: 10, entrepot: 'Entrepôt B', paysId: 'sn' },
-  { reference: 'PRD-008', produit: 'Hub USB-C', categorie: 'Accessoires', quantite: 67, seuil: 20, entrepot: 'Entrepôt A', paysId: 'ci' },
-];
-
-const mockOrders = [
-  { id: 'CMD-001', client: 'Entreprise ABC', statut: 'En livraison', montant: 2177500, date: '15 Fév 2026', paiement: 'Payé', paysId: 'ci' },
-  { id: 'CMD-002', client: 'Boutique Centre', statut: 'Validée', montant: 455000, date: '14 Fév 2026', paiement: 'Payé', paysId: 'sn' },
-  { id: 'CMD-003', client: 'Société XYZ', statut: 'En attente', montant: 3168750, date: '14 Fév 2026', paiement: 'En attente', paysId: 'ci' },
-  { id: 'CMD-004', client: 'Distribution Pro', statut: 'En préparation', montant: 780000, date: '13 Fév 2026', paiement: 'Partiel', paysId: 'ml' },
-  { id: 'CMD-005', client: 'Boutique Nord', statut: 'Livrée', montant: 390000, date: '12 Fév 2026', paiement: 'Payé', paysId: 'bf' },
-  { id: 'CMD-006', client: 'Commerce 123', statut: 'Annulée', montant: 812500, date: '11 Fév 2026', paiement: 'En attente', paysId: 'sn' },
-  { id: 'CMD-007', client: 'Retail Plus', statut: 'En attente', montant: 828750, date: '10 Fév 2026', paiement: 'En attente', paysId: 'ci' },
-];
-
-const countryConsolidated = PAYS_LIST.map(pays => {
-  const orders = mockOrders.filter(o => o.paysId === pays.id);
-  const payments = mockPayments.filter(p => p.paysId === pays.id);
-  const stock = mockStock.filter(s => s.paysId === pays.id);
-  return {
-    pays: pays.nom,
-    code: pays.code,
-    commandes: orders.length,
-    ca: orders.filter(o => o.statut !== 'Annulée').reduce((s, o) => s + o.montant, 0),
-    caFormatted: formatCFA(orders.filter(o => o.statut !== 'Annulée').reduce((s, o) => s + o.montant, 0)),
-    paiementsValides: payments.filter(p => p.status === 'Validé').length,
-    paiementsEnAttente: payments.filter(p => p.status === 'En attente').length,
-    produits: stock.length,
-    alertesStock: stock.filter(s => s.quantite < s.seuil).length,
-  };
-});
-
-// ─── Component ───
+const labelStatus = (value: string | null) => (value || 'en_attente').replaceAll('_', ' ').replace(/^./, c => c.toUpperCase());
+const labelPayment = (value: string | null) => value === 'paye' ? 'Payé' : value === 'refuse' ? 'Refusé' : value === 'rembourse' ? 'Remboursé' : 'En attente';
 
 const Reports = () => {
   const { selectedPaysId } = useAuth();
   const [paysFilter, setPaysFilter] = useState(selectedPaysId);
+  const [orders, setOrders] = useState<ReportOrder[]>([]);
+  const [payments, setPayments] = useState<ReportPayment[]>([]);
+  const [stock, setStock] = useState<ReportStock[]>([]);
+
+  useEffect(() => {
+    const loadReports = async () => {
+      const [ordersResult, stockResult] = await Promise.all([
+        supabase.from('orders').select('id, order_number, client, total, status, payment_status, payment_method, payment_submitted_at, created_at, pays_id').order('created_at', { ascending: false }),
+        supabase.from('stock').select('quantite, seuil_min, entrepot, pays_id, products(reference, name, category)'),
+      ]);
+      const reportOrders = (ordersResult.data || []).map(o => ({
+        id: o.order_number,
+        client: o.client,
+        statut: labelStatus(o.status),
+        montant: o.total,
+        date: new Date(o.created_at).toLocaleDateString('fr-FR'),
+        paiement: labelPayment(o.payment_status),
+        paysId: o.pays_id,
+      }));
+      setOrders(reportOrders);
+      setPayments((ordersResult.data || [])
+        .filter(o => o.payment_method || o.payment_status === 'paye' || o.payment_status === 'en_attente_validation' || o.payment_status === 'refuse' || o.payment_status === 'rembourse')
+        .map(o => ({
+          id: `PAY-${o.order_number}`,
+          orderId: o.order_number,
+          client: o.client,
+          amount: o.total,
+          method: o.payment_method === 'mobile_money' ? 'Mobile Money' : o.payment_method === 'bordereau' ? 'Bordereau' : 'Non renseignée',
+          status: labelPayment(o.payment_status),
+          date: new Date(o.payment_submitted_at || o.created_at).toLocaleDateString('fr-FR'),
+          paysId: o.pays_id,
+        })));
+      setStock((stockResult.data || []).map(row => {
+        const product = row.products as { reference: string; name: string; category: string } | null;
+        return {
+          reference: product?.reference || '—', produit: product?.name || 'Produit supprimé', categorie: product?.category || '—',
+          quantite: row.quantite, seuil: row.seuil_min, entrepot: row.entrepot, paysId: row.pays_id,
+        };
+      }));
+    };
+    loadReports();
+  }, []);
 
   const filterByPays = <T extends { paysId: string }>(data: T[]) =>
     paysFilter === 'all' ? data : data.filter(d => d.paysId === paysFilter);
 
-  const filteredPayments = filterByPays(mockPayments);
-  const filteredStock = filterByPays(mockStock);
-  const filteredOrders = filterByPays(mockOrders);
+  const filteredPayments = filterByPays(payments);
+  const filteredStock = filterByPays(stock);
+  const filteredOrders = filterByPays(orders);
+  const countryConsolidated = useMemo(() => PAYS_LIST.map(pays => {
+    const countryOrders = orders.filter(o => o.paysId === pays.id);
+    const countryPayments = payments.filter(p => p.paysId === pays.id);
+    const countryStock = stock.filter(s => s.paysId === pays.id);
+    const ca = countryOrders.filter(o => o.statut !== 'Annulée').reduce((sum, o) => sum + o.montant, 0);
+    return {
+      pays: pays.nom, code: pays.code, commandes: countryOrders.length, ca, caFormatted: formatCFA(ca),
+      paiementsValides: countryPayments.filter(p => p.status === 'Payé').length,
+      paiementsEnAttente: countryPayments.filter(p => p.status === 'En attente').length,
+      produits: countryStock.length, alertesStock: countryStock.filter(s => s.quantite < s.seuil).length,
+    };
+  }), [orders, payments, stock]);
 
   const paysLabel = paysFilter === 'all' ? 'Tous les pays' : PAYS_LIST.find(p => p.id === paysFilter)?.nom || '';
 
