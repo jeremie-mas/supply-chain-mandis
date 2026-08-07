@@ -24,7 +24,7 @@ const Index = () => {
     {
       icon: Users,
       title: 'Multi-utilisateurs',
-      description: '8 rôles différents pour une gestion optimale'
+      description: 'Différents rôles pour une gestion optimale'
     }
   ];
 

@@ -253,17 +253,25 @@ const Reports = () => {
                   <TableHead>Méthode</TableHead><TableHead>Statut</TableHead><TableHead className="text-right">Montant</TableHead><TableHead>Date</TableHead>
                 </TableRow></TableHeader>
                 <TableBody>
-                  {filteredPayments.map(p => (
-                    <TableRow key={p.id}>
-                      <TableCell className="font-mono">{p.id}</TableCell>
-                      <TableCell className="font-mono text-muted-foreground">{p.orderId}</TableCell>
-                      <TableCell className="font-medium">{p.client}</TableCell>
-                      <TableCell>{p.method}</TableCell>
-                      <TableCell><Badge variant={p.status === 'Validé' ? 'default' : p.status === 'En attente' ? 'secondary' : 'destructive'}>{p.status}</Badge></TableCell>
-                      <TableCell className="text-right font-semibold">{formatCFA(p.amount)}</TableCell>
-                      <TableCell className="text-muted-foreground">{p.date}</TableCell>
+                  {filteredPayments.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
+                        Aucun paiement enregistré pour {paysLabel}.
+                      </TableCell>
                     </TableRow>
-                  ))}
+                  ) : (
+                    filteredPayments.map(p => (
+                      <TableRow key={p.id}>
+                        <TableCell className="font-mono">{p.id}</TableCell>
+                        <TableCell className="font-mono text-muted-foreground">{p.orderId}</TableCell>
+                        <TableCell className="font-medium">{p.client}</TableCell>
+                        <TableCell>{p.method}</TableCell>
+                        <TableCell><Badge variant={p.status === 'Validé' ? 'default' : p.status === 'En attente' ? 'secondary' : 'destructive'}>{p.status}</Badge></TableCell>
+                        <TableCell className="text-right font-semibold">{formatCFA(p.amount)}</TableCell>
+                        <TableCell className="text-muted-foreground">{p.date}</TableCell>
+                      </TableRow>
+                    ))
+                  )}
                 </TableBody>
               </Table>
               </div>
@@ -296,21 +304,29 @@ const Reports = () => {
                   <TableHead>Statut</TableHead><TableHead>Entrepôt</TableHead>
                 </TableRow></TableHeader>
                 <TableBody>
-                  {filteredStock.map(s => (
-                    <TableRow key={s.reference}>
-                      <TableCell className="font-mono">{s.reference}</TableCell>
-                      <TableCell className="font-medium">{s.produit}</TableCell>
-                      <TableCell>{s.categorie}</TableCell>
-                      <TableCell className="text-right font-semibold">{s.quantite}</TableCell>
-                      <TableCell className="text-right text-muted-foreground">{s.seuil}</TableCell>
-                      <TableCell>
-                        <Badge variant={s.quantite < s.seuil ? 'destructive' : 'default'}>
-                          {s.quantite < s.seuil ? '⚠ Stock bas' : 'En stock'}
-                        </Badge>
+                  {filteredStock.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
+                        Aucune ligne de stock pour {paysLabel}.
                       </TableCell>
-                      <TableCell>{s.entrepot}</TableCell>
                     </TableRow>
-                  ))}
+                  ) : (
+                    filteredStock.map(s => (
+                      <TableRow key={s.reference}>
+                        <TableCell className="font-mono">{s.reference}</TableCell>
+                        <TableCell className="font-medium">{s.produit}</TableCell>
+                        <TableCell>{s.categorie}</TableCell>
+                        <TableCell className="text-right font-semibold">{s.quantite}</TableCell>
+                        <TableCell className="text-right text-muted-foreground">{s.seuil}</TableCell>
+                        <TableCell>
+                          <Badge variant={s.quantite < s.seuil ? 'destructive' : 'default'}>
+                            {s.quantite < s.seuil ? '⚠ Stock bas' : 'En stock'}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>{s.entrepot}</TableCell>
+                      </TableRow>
+                    ))
+                  )}
                 </TableBody>
               </Table>
               </div>
@@ -339,16 +355,24 @@ const Reports = () => {
                   <TableHead>Paiement</TableHead><TableHead className="text-right">Montant</TableHead><TableHead>Date</TableHead>
                 </TableRow></TableHeader>
                 <TableBody>
-                  {filteredOrders.map(o => (
-                    <TableRow key={o.id}>
-                      <TableCell className="font-mono">{o.id}</TableCell>
-                      <TableCell className="font-medium">{o.client}</TableCell>
-                      <TableCell><Badge variant="outline">{o.statut}</Badge></TableCell>
-                      <TableCell><Badge variant={o.paiement === 'Payé' ? 'default' : 'secondary'}>{o.paiement}</Badge></TableCell>
-                      <TableCell className="text-right font-semibold">{formatCFA(o.montant)}</TableCell>
-                      <TableCell className="text-muted-foreground">{o.date}</TableCell>
+                  {filteredOrders.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={6} className="text-center py-8 text-muted-foreground">
+                        Aucune commande enregistrée pour {paysLabel}.
+                      </TableCell>
                     </TableRow>
-                  ))}
+                  ) : (
+                    filteredOrders.map(o => (
+                      <TableRow key={o.id}>
+                        <TableCell className="font-mono">{o.id}</TableCell>
+                        <TableCell className="font-medium">{o.client}</TableCell>
+                        <TableCell><Badge variant="outline">{o.statut}</Badge></TableCell>
+                        <TableCell><Badge variant={o.paiement === 'Payé' ? 'default' : 'secondary'}>{o.paiement}</Badge></TableCell>
+                        <TableCell className="text-right font-semibold">{formatCFA(o.montant)}</TableCell>
+                        <TableCell className="text-muted-foreground">{o.date}</TableCell>
+                      </TableRow>
+                    ))
+                  )}
                 </TableBody>
               </Table>
               </div>

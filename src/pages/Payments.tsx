@@ -125,11 +125,7 @@ interface Bordereau {
   createdBy: string;
 }
 
-const mockBordereaux: Bordereau[] = [
-  { id: 'BRD-001', date: '15 Fév 2026', payments: ['PAY-001'], total: 2175000, status: 'valide', createdBy: 'Marie Comptable' },
-  { id: 'BRD-002', date: '14 Fév 2026', payments: ['PAY-002'], total: 455000, status: 'valide', createdBy: 'Marie Comptable' },
-  { id: 'BRD-003', date: '12 Fév 2026', payments: ['PAY-005'], total: 390000, status: 'valide', createdBy: 'Marie Comptable' },
-];
+const mockBordereaux: Bordereau[] = [];
 
 const Payments = () => {
   const { isColumnVisible: v } = useViewSettings('payments');
@@ -753,30 +749,38 @@ const Payments = () => {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {mockBordereaux.map(brd => (
-                    <TableRow key={brd.id}>
-                      <TableCell className="font-mono font-medium">{brd.id}</TableCell>
-                      <TableCell className="text-sm">{brd.date}</TableCell>
-                      <TableCell>
-                        <div className="flex gap-1 flex-wrap">
-                          {brd.payments.map(p => (
-                            <Badge key={p} variant="outline" className="text-xs">{p}</Badge>
-                          ))}
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-right font-semibold">{formatCFA(brd.total)}</TableCell>
-                      <TableCell>
-                        <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium ${brd.status === 'valide' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400' : 'bg-muted text-muted-foreground'}`}>
-                          {brd.status === 'valide' ? <CheckCircle className="h-3 w-3" /> : <Clock className="h-3 w-3" />}
-                          {brd.status === 'valide' ? 'Validé' : 'Brouillon'}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">{brd.createdBy}</TableCell>
-                      <TableCell>
-                        <Button variant="ghost" size="icon" onClick={() => handleDownloadBordereau(brd)}><Download className="h-4 w-4" /></Button>
+                  {mockBordereaux.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={7} className="text-center py-8 text-muted-foreground">
+                        Aucun bordereau enregistré pour le moment.
                       </TableCell>
                     </TableRow>
-                  ))}
+                  ) : (
+                    mockBordereaux.map(brd => (
+                      <TableRow key={brd.id}>
+                        <TableCell className="font-mono font-medium">{brd.id}</TableCell>
+                        <TableCell className="text-sm">{brd.date}</TableCell>
+                        <TableCell>
+                          <div className="flex gap-1 flex-wrap">
+                            {brd.payments.map(p => (
+                              <Badge key={p} variant="outline" className="text-xs">{p}</Badge>
+                            ))}
+                          </div>
+                        </TableCell>
+                        <TableCell className="text-right font-semibold">{formatCFA(brd.total)}</TableCell>
+                        <TableCell>
+                          <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium ${brd.status === 'valide' ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400' : 'bg-muted text-muted-foreground'}`}>
+                            {brd.status === 'valide' ? <CheckCircle className="h-3 w-3" /> : <Clock className="h-3 w-3" />}
+                            {brd.status === 'valide' ? 'Validé' : 'Brouillon'}
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-sm text-muted-foreground">{brd.createdBy}</TableCell>
+                        <TableCell>
+                          <Button variant="ghost" size="icon" onClick={() => handleDownloadBordereau(brd)}><Download className="h-4 w-4" /></Button>
+                        </TableCell>
+                      </TableRow>
+                    ))
+                  )}
                 </TableBody>
               </Table>
               </div>

@@ -264,7 +264,7 @@ const Dashboard = () => {
       {statCards.length > 0 && (
         <div className="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
           {statCards.map((stat, i) => (
-            <Card key={stat.key} className={`border border-border/50 card-hover animate-fade-in-up stagger-${i + 1}`}>
+            <Card key={stat.key} className={`glass-card-premium card-hover animate-fade-in-up stagger-${i + 1}`}>
               <CardContent className="p-4">
                 <div className="flex items-center justify-between">
                   <div className={`p-2.5 rounded-xl ${stat.bgColor} transition-transform duration-200 group-hover:scale-110`}>
@@ -272,8 +272,8 @@ const Dashboard = () => {
                   </div>
                 </div>
                 <div className="mt-3">
-                  <p className="text-xl font-bold text-foreground">{stat.value}</p>
-                  <p className="text-xs text-muted-foreground">{stat.title}</p>
+                  <p className="text-xl font-bold text-foreground tracking-tight">{stat.value}</p>
+                  <p className="text-xs text-muted-foreground font-medium mt-0.5">{stat.title}</p>
                 </div>
               </CardContent>
             </Card>
