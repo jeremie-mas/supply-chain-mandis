@@ -18,7 +18,7 @@ class Command(BaseCommand):
                 email='admin@mandis.dev',
                 password='admin123456',
                 full_name='Administrateur Principal',
-                role='super_admin'
+                role='administrateur'
             )
             self.stdout.write(self.style.SUCCESS('Superuser cree: admin@mandis.dev / admin123456'))
         else:
@@ -128,4 +128,3 @@ class Command(BaseCommand):
                 )
 
         self.stdout.write(self.style.SUCCESS('Donnees de demarrage creees avec succes !'))
-

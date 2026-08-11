@@ -1,5 +1,5 @@
-from rest_framework import viewsets, status
-from rest_framework.response import Response
+from rest_framework import viewsets
+from rest_framework.exceptions import ValidationError
 from .models import Order, OrderItem, Voucher
 from .serializers import OrderSerializer, OrderItemSerializer, VoucherSerializer
 from .services import process_order_expedition
@@ -61,7 +61,7 @@ class OrderViewSet(viewsets.ModelViewSet):
                 # Annuler le statut si le contrôle échoue (ex: paiement requis non effectué)
                 updated_order.status = old_status
                 updated_order.save(update_fields=['status'])
-                raise Response({'detail': str(e)}, status=status.HTTP_400_BAD_REQUEST)
+                raise ValidationError({'detail': str(e)})
 
 
 class OrderItemViewSet(viewsets.ModelViewSet):

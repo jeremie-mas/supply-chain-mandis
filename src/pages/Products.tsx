@@ -95,8 +95,7 @@ const Products = () => {
   const fetchProducts = async () => {
     setLoading(true);
     // Produits communs à tous les pays : pas de filtre par pays.
-    const query = supabase.from('products').select('*').order('name');
-    const { data, error } = await query;
+    const { data, error } = await supabase.from('products').select('*').order('name');
     if (error) toast({ title: 'Erreur', description: error.message, variant: 'destructive' });
     else setProducts(data || []);
     setLoading(false);
@@ -110,16 +109,8 @@ const Products = () => {
         supabase.from('voucher_formule_prices').select('formule, prix_vente'),
         supabase.from('decoder_role_prices').select('role, prix_carton'),
       ]);
-      if (vRes.data) {
-        const obj: Record<string, number> = {};
-        vRes.data.forEach(r => { obj[r.formule] = r.prix_vente; });
-        setVoucherPrices(obj);
-      }
-      if (dRes.data) {
-        setDecoderPrices(
-          dRes.data.filter(d => ['client_grossiste', 'point_de_vente', 'boutique'].includes(d.role))
-        );
-      }
+      if (vRes.data) setVoucherPrices(Object.fromEntries(vRes.data.map(r => [r.formule, r.prix_vente])));
+      if (dRes.data) setDecoderPrices(dRes.data.filter(d => ['client_grossiste', 'point_de_vente', 'boutique'].includes(d.role)));
     };
     fetchSpecialPrices();
   }, []);
@@ -222,9 +213,7 @@ const Products = () => {
         return;
       }
 
-      const { error } = await supabase
-        .from('products')
-        .upsert([...records.values()], { onConflict: 'reference' });
+      const { error } = await supabase.from('products').upsert([...records.values()], { onConflict: 'reference' });
       if (error) throw error;
 
       toast({

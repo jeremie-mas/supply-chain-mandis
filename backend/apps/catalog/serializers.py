@@ -18,6 +18,9 @@ class CommercialZoneSerializer(serializers.ModelSerializer):
 
 class ProductSerializer(serializers.ModelSerializer):
     pays_name = serializers.ReadOnlyField(source='pays.name')
+    # Preserve the frontend contract while the database keeps a conventional
+    # Django ForeignKey named `pays`.
+    pays_id = serializers.PrimaryKeyRelatedField(source='pays', queryset=Country.objects.all(), required=False, allow_null=True)
 
     class Meta:
         model = Product

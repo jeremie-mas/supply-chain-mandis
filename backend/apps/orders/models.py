@@ -56,6 +56,18 @@ class Order(models.Model):
     shipping_address = models.TextField(blank=True, default='')
     locality        = models.CharField(max_length=255, blank=True, default='')
     notes           = models.TextField(blank=True, default='')
+    # Champs opérationnels conservés de l'ancien contrat frontend. Ils sont
+    # désormais persistés dans PostgreSQL via Django, pas dans Supabase.
+    shipment_transporter = models.CharField(max_length=150, blank=True, default='')
+    shipped_at = models.DateTimeField(null=True, blank=True)
+    shipped_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='shipped_orders'
+    )
+    delivery_confirmation_status = models.CharField(max_length=30, blank=True, default='')
+    delivery_confirmation_note = models.TextField(blank=True, default='')
+    delivery_photo_url = models.CharField(max_length=500, blank=True, default='')
+    delivery_confirmed_at = models.DateTimeField(null=True, blank=True)
     # Horodatages de validation
     validated_at    = models.DateTimeField(null=True, blank=True)
     created_at      = models.DateTimeField(auto_now_add=True)
