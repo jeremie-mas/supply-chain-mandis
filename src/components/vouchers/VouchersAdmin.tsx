@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import * as XLSX from 'xlsx';
 import { useAuth } from '@/contexts/AuthContext';
 import { PAYS_LIST } from '@/types/auth';
 import { supabase } from '@/integrations/supabase/client';
@@ -10,7 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Ticket, Search, Plus, CheckCircle2, UserCheck, Hourglass } from 'lucide-react';
+import { Ticket, Search, Plus, CheckCircle2, UserCheck, Hourglass, Upload, Loader2 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import type { Tables, TablesInsert } from '@/integrations/supabase/types';
 
@@ -40,6 +41,34 @@ const formatCFA = (amount: number) => amount.toLocaleString('fr-FR') + ' F CFA';
 
 const PAGE_SIZE = 50;
 
+type VoucherImportRow = {
+  'Voucher Number'?: unknown;
+  'Voucher Secret Number'?: unknown;
+  Value?: unknown;
+  'Expiration Date'?: unknown;
+  'Product Codes'?: unknown;
+};
+
+const normalizeHeader = (value: string) => value.trim().toLowerCase().replace(/[ _-]+/g, '');
+
+const readColumn = (row: Record<string, unknown>, header: string) => {
+  const expected = normalizeHeader(header);
+  const key = Object.keys(row).find(column => normalizeHeader(column) === expected);
+  return key ? row[key] : undefined;
+};
+
+const toExpirationDate = (value: unknown) => {
+  const raw = String(value ?? '').trim();
+  if (!raw) return null;
+  const date = new Date(raw.replace(' ', 'T').replace(/\.0$/, 'Z'));
+  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+};
+
+const toFormule = (value: unknown): Formule | null => {
+  const code = String(value ?? '').trim().toLowerCase();
+  return code === 'friendly' || code === 'queen' || code === 'king' ? code : null;
+};
+
 const emptyForm = {
   voucher_number: '',
   secret_number: '',
@@ -63,6 +92,9 @@ const VouchersAdmin = () => {
   const [formOpen, setFormOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(emptyForm);
+  const [importing, setImporting] = useState(false);
+  const [importPaysId, setImportPaysId] = useState(selectedPaysId === 'all' ? 'none' : selectedPaysId);
+  const importInputRef = useRef<HTMLInputElement>(null);
 
   // Liste paginée + filtrée côté serveur (évite la limite de 1000 lignes).
   const fetchVouchers = async () => {
@@ -96,6 +128,7 @@ const VouchersAdmin = () => {
   useEffect(() => { fetchVouchers(); }, [selectedPaysId, formuleFilter, statusFilter, search, page]);
   useEffect(() => { fetchKpis(); }, [selectedPaysId, formuleFilter]);
   useEffect(() => { setPage(1); }, [selectedPaysId, formuleFilter, statusFilter, search]);
+  useEffect(() => { setImportPaysId(selectedPaysId === 'all' ? 'none' : selectedPaysId); }, [selectedPaysId]);
 
   const openCreate = () => {
     setForm({ ...emptyForm, pays_id: selectedPaysId !== 'all' ? selectedPaysId : '' });
@@ -122,6 +155,51 @@ const VouchersAdmin = () => {
     setSaving(false);
   };
 
+  const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setImporting(true);
+    try {
+      const workbook = XLSX.read(await file.arrayBuffer(), { cellDates: true });
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json<VoucherImportRow>(sheet, { defval: '' });
+      const vouchersToUpsert: TablesInsert<'vouchers'>[] = [];
+      let invalid = 0;
+
+      for (const row of rows) {
+        const record = row as Record<string, unknown>;
+        const voucherNumber = String(readColumn(record, 'Voucher Number') ?? '').trim();
+        const secretNumber = String(readColumn(record, 'Voucher Secret Number') ?? '').trim();
+        const value = Number(String(readColumn(record, 'Value') ?? '').replace(',', '.'));
+        const expirationDate = toExpirationDate(readColumn(record, 'Expiration Date'));
+        const formule = toFormule(readColumn(record, 'Product Codes'));
+        if (!voucherNumber || !secretNumber || !Number.isFinite(value) || !expirationDate || !formule) {
+          invalid++;
+          continue;
+        }
+        vouchersToUpsert.push({
+          voucher_number: voucherNumber,
+          secret_number: secretNumber,
+          value,
+          expiration_date: expirationDate,
+          formule,
+          pays_id: importPaysId === 'none' ? null : importPaysId,
+        });
+      }
+
+      if (!vouchersToUpsert.length) throw new Error('Aucune ligne valide. Colonnes attendues : Voucher Number, Voucher Secret Number, Value, Expiration Date, Product Codes.');
+      const { error } = await supabase.from('vouchers').upsert(vouchersToUpsert, { onConflict: 'voucher_number' });
+      if (error) throw error;
+      toast({ title: 'Import terminé', description: `${vouchersToUpsert.length} voucher(s) importé(s) ou mis à jour${invalid ? ` ; ${invalid} ligne(s) ignorée(s)` : ''}.` });
+      await Promise.all([fetchVouchers(), fetchKpis()]);
+    } catch (error) {
+      toast({ title: 'Import impossible', description: error instanceof Error ? error.message : 'Fichier invalide.', variant: 'destructive' });
+    } finally {
+      setImporting(false);
+      if (importInputRef.current) importInputRef.current.value = '';
+    }
+  };
+
   const getPaysName = (id: string | null) => (id ? PAYS_LIST.find(p => p.id === id)?.nom || id : '—');
 
   // La liste est déjà filtrée + paginée côté serveur.
@@ -140,7 +218,21 @@ const VouchersAdmin = () => {
           <h2 className="text-xl font-bold text-foreground">Vouchers</h2>
           <p className="text-muted-foreground">Liste de tous les vouchers en base, filtrable par catégorie.</p>
         </div>
-        <Button onClick={openCreate}><Plus className="h-4 w-4 mr-2" />Enregistrer un voucher</Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select value={importPaysId} onValueChange={setImportPaysId}>
+            <SelectTrigger className="w-[180px]"><SelectValue placeholder="Pays import" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Sans pays</SelectItem>
+              {PAYS_LIST.filter(p => p.id !== 'all').map(p => <SelectItem key={p.id} value={p.id}>{p.nom}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <input ref={importInputRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={handleImportFile} />
+          <Button variant="outline" onClick={() => importInputRef.current?.click()} disabled={importing}>
+            {importing ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Upload className="h-4 w-4 mr-2" />}
+            Importer XLSX
+          </Button>
+          <Button onClick={openCreate}><Plus className="h-4 w-4 mr-2" />Enregistrer un voucher</Button>
+        </div>
       </div>
 
       <div className="flex items-center gap-2">
