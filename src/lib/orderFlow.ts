@@ -10,11 +10,14 @@ import type { UserRole } from '@/types/auth';
 export const PAY_BEFORE_DELIVERY_ROLES: UserRole[] = [
   'client_grossiste',
   'point_de_vente',
+];
+
+export const DELIVER_BEFORE_PAY_ROLES: UserRole[] = [
   'commercial_terrain',
   'boutique',
 ];
 
-/** Rôles autorisés à différer le paiement (bouton "Plus tard" sur la pop-up). */
+/** Rôles autorisés à différer le paiement (bouton "Plus tard" sur la pop-up / paiement après livraison). */
 export const CAN_DEFER_PAYMENT_ROLES: UserRole[] = [
   'commercial_terrain',
   'boutique',
@@ -22,22 +25,19 @@ export const CAN_DEFER_PAYMENT_ROLES: UserRole[] = [
 
 /**
  * Rôles dont la commande doit être PAYÉE avant l'expédition par la logistique.
- * = paiement-avant-livraison SANS possibilité de différer (PDV, grossiste).
+ * (PDV, grossiste).
  * Commercial terrain et boutique en sont exclus : ils peuvent être expédiés
  * avant paiement (paiement après livraison).
  */
-export const MUST_PAY_BEFORE_EXPEDITION_ROLES: UserRole[] = PAY_BEFORE_DELIVERY_ROLES
-  .filter(r => !CAN_DEFER_PAYMENT_ROLES.includes(r));
+export const MUST_PAY_BEFORE_EXPEDITION_ROLES: UserRole[] = PAY_BEFORE_DELIVERY_ROLES;
 
 /** La commande de ce rôle doit-elle être payée avant d'être expédiée ? */
 export const requiresPaymentBeforeExpedition = (role: UserRole | string | undefined | null): boolean =>
   !!role && MUST_PAY_BEFORE_EXPEDITION_ROLES.includes(role as UserRole);
 
-/** @deprecated conservé pour compatibilité — flux unifié paiement-avant-livraison. */
-export const DELIVER_BEFORE_PAY_ROLES: UserRole[] = [];
-
 export const ORDER_CREATOR_ROLES: UserRole[] = [
   ...PAY_BEFORE_DELIVERY_ROLES,
+  ...DELIVER_BEFORE_PAY_ROLES,
 ];
 
 export type FlowOrder = {

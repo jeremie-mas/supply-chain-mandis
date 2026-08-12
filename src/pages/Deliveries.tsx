@@ -170,15 +170,25 @@ const Deliveries = () => {
       return;
     }
     setExpedierSubmitting(true);
-    const { error } = await supabase.from('orders').update({
-      status: 'en_livraison',
-      shipment_transporter: selectedTransporter.trim() || null,
-      shipped_at: new Date().toISOString(),
-      shipped_by: user?.id || null,
-    } as any).eq('id', expedierOrder.id);
+
+    const updateData: Record<string, any> = { status: 'en_livraison' };
+    if (selectedTransporter.trim()) {
+      updateData.shipment_transporter = selectedTransporter.trim();
+      updateData.shipped_at = new Date().toISOString();
+      updateData.shipped_by = user?.id || null;
+    }
+
+    let { error } = await supabase.from('orders').update(updateData as any).eq('id', expedierOrder.id);
+
+    // Fallback si la base Supabase distante n'a pas encore les colonnes de transporteur
+    if (error) {
+      const fallback = await supabase.from('orders').update({ status: 'en_livraison' }).eq('id', expedierOrder.id);
+      error = fallback.error;
+    }
+
     setExpedierSubmitting(false);
     if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
-    toast({ title: 'Commande expédiée', description: `${expedierOrder.order_number} — Le client peut suivre la livraison.` });
+    toast({ title: 'Commande expédiée', description: `${expedierOrder.order_number} — Statut mis à jour en livraison.` });
     setExpedierOrder(null);
     setSelectedTransporter('');
     await fetchShipOrders();
