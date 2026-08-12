@@ -36,6 +36,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { PAY_BEFORE_DELIVERY_ROLES, DELIVER_BEFORE_PAY_ROLES, CAN_DEFER_PAYMENT_ROLES } from '@/lib/orderFlow';
 import { isFieldPartnerRole } from '@/lib/roles';
+import { logActivity } from '@/lib/activityLogger';
 
 const formatCFA = (amount: number) => `${amount.toLocaleString()} F CFA`;
 
@@ -175,6 +176,17 @@ const Payments = () => {
     }).eq('id', payOrder.id);
     setPaySubmitting(false);
     if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
+
+    logActivity({
+      module: 'payments',
+      action: 'create',
+      entity_id: payOrder.id,
+      entity_label: `Soumission paiement ${payOrder.order_number}`,
+      pays_id: payOrder.pays_id,
+      details: { method: 'mobile_money', operator: payOperator, reference: payRef },
+      user,
+    });
+
     toast({ title: 'Paiement soumis', description: 'Le comptable a été notifié pour validation.' });
     resetPayDialog();
     loadOrders();
@@ -199,6 +211,17 @@ const Payments = () => {
     } as any).eq('id', payOrder.id);
     setPaySubmitting(false);
     if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
+
+    logActivity({
+      module: 'payments',
+      action: 'create',
+      entity_id: payOrder.id,
+      entity_label: `Soumission bordereau ${payOrder.order_number}`,
+      pays_id: payOrder.pays_id,
+      details: { method: 'bordereau', file: path },
+      user,
+    });
+
     toast({ title: 'Bordereau soumis', description: 'Le comptable a été notifié pour validation.' });
     resetPayDialog();
     loadOrders();
@@ -286,6 +309,16 @@ const Payments = () => {
       toast({ title: 'Validation impossible', description: error.message, variant: 'destructive' });
       return;
     }
+
+    logActivity({
+      module: 'payments',
+      action: 'validate',
+      entity_id: order.id,
+      entity_label: `Paiement validé ${order.order_number}`,
+      pays_id: order.pays_id,
+      user,
+    });
+
     toast({ title: 'Paiement validé', description: `Commande ${order.order_number} marquée comme payée.` });
     setValidateDialog(null);
     loadOrders();
@@ -302,6 +335,15 @@ const Payments = () => {
       toast({ title: 'Rejet impossible', description: error.message, variant: 'destructive' });
       return;
     }
+
+    logActivity({
+      module: 'payments',
+      action: 'cancel',
+      entity_id: order.id,
+      entity_label: `Paiement rejeté ${order.order_number}`,
+      pays_id: order.pays_id,
+      user,
+    });
     toast({ title: 'Paiement rejeté', description: `Commande ${order.order_number}.` });
     setSelectedPayment(null);
     loadOrders();

@@ -1,4 +1,7 @@
+// @ts-ignore: unresolved remote module in this environment
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+declare const Deno: any;
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -45,10 +48,21 @@ Deno.serve(async (req) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
     );
 
-    const { data: callerRole, error: roleErr } = await supabaseAdmin.rpc("get_user_role", { _user_id: callerId });
-    if (roleErr) throw new Error(`Vérification rôle: ${roleErr.message}`);
-    if (callerRole !== "manager_general" && callerRole !== "administrateur" && callerRole !== "directeur_operations") {
-      return new Response(JSON.stringify({ error: "Accès refusé" }), {
+    // Vérifier le rôle via user_roles directement (plus robuste)
+    const { data: callerRoleRow, error: roleErr } = await supabaseAdmin
+      .from("user_roles")
+      .select("role")
+      .eq("user_id", callerId)
+      .single();
+
+    if (roleErr || !callerRoleRow) throw new Error("Impossible de vérifier vos permissions");
+
+    const ALLOWED_CALLER_ROLES = [
+      "manager_general", "administrateur", "directeur_operations",
+      "manager_pays", "superviseur_regional",
+    ];
+    if (!ALLOWED_CALLER_ROLES.includes(callerRoleRow.role)) {
+      return new Response(JSON.stringify({ error: "Accès refusé — rôle insuffisant" }), {
         status: 403,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -64,20 +78,31 @@ Deno.serve(async (req) => {
 
     const userId = inviteData.user.id;
 
-    const { error: profileErr } = await supabaseAdmin.from("profiles").update({
+    // Attendre le trigger de création de profil
+    await new Promise(resolve => setTimeout(resolve, 500));
+
+    // Upsert profil
+    const { error: profileErr } = await supabaseAdmin.from("profiles").upsert({
+      user_id: userId,
       first_name: firstName || "",
       last_name: lastName || "",
+      email: email,
       pays_id: paysId || null,
-    }).eq("user_id", userId);
+      is_active: true,
+    }, { onConflict: "user_id" });
     if (profileErr) throw new Error(`Profil: ${profileErr.message}`);
 
-    const { error: roleUpdateErr } = await supabaseAdmin.from("user_roles").update({ role }).eq("user_id", userId);
+    // Upsert rôle
+    const { error: roleUpdateErr } = await supabaseAdmin.from("user_roles").upsert({
+      user_id: userId,
+      role: role || "client_direct",
+    }, { onConflict: "user_id" });
     if (roleUpdateErr) throw new Error(`Rôle: ${roleUpdateErr.message}`);
 
     return new Response(JSON.stringify({ success: true, userId }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
-  } catch (error) {
+  } catch (error: any) {
     return new Response(JSON.stringify({ error: error.message }), {
       status: 400,
       headers: { ...corsHeaders, "Content-Type": "application/json" },

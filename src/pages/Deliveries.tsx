@@ -7,6 +7,7 @@ import { useToast } from '@/hooks/use-toast';
 import { CAN_DEFER_PAYMENT_ROLES, requiresPaymentBeforeExpedition } from '@/lib/orderFlow';
 import { isFieldPartnerRole } from '@/lib/roles';
 import { PAYS_LIST } from '@/types/auth';
+import { logActivity } from '@/lib/activityLogger';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -150,6 +151,16 @@ const Deliveries = () => {
     }
     await supabase.from('orders').update(updates).eq('id', confirmOrder.id);
     setConfirmSubmitting(false);
+
+    logActivity({
+      module: 'deliveries',
+      action: confirmStatus === 'conforme' ? 'update' : 'cancel',
+      entity_id: confirmOrder.id,
+      entity_label: `Livraison ${confirmOrder.order_number} (${confirmStatus})`,
+      pays_id: confirmOrder.pays_id,
+      user,
+    });
+
     const mustPay = canDeferPayment && confirmStatus === 'conforme';
     setConfirmOrder(null);
     setConfirmNote('');
@@ -188,6 +199,16 @@ const Deliveries = () => {
 
     setExpedierSubmitting(false);
     if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
+
+    logActivity({
+      module: 'deliveries',
+      action: 'status_change',
+      entity_id: expedierOrder.id,
+      entity_label: `Expédition ${expedierOrder.order_number}`,
+      pays_id: expedierOrder.pays_id,
+      user,
+    });
+
     toast({ title: 'Commande expédiée', description: `${expedierOrder.order_number} — Statut mis à jour en livraison.` });
     setExpedierOrder(null);
     setSelectedTransporter('');

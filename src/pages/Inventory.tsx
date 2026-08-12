@@ -3,6 +3,7 @@ import * as XLSX from 'xlsx';
 import { useAuth } from '@/contexts/AuthContext';
 import { PAYS_LIST } from '@/types/auth';
 import { CLIENT_ROLES, isVoucherManager } from '@/lib/roles';
+import { logActivity } from '@/lib/activityLogger';
 import { getStockAlert } from '@/lib/stockAlerts';
 import VouchersAdmin from '@/components/vouchers/VouchersAdmin';
 import DecodersList from '@/components/decoders/DecodersList';
@@ -190,6 +191,16 @@ const Inventory = () => {
       const { error } = await supabase.from('stock').insert({ product_id: product.id, quantite: newQte, pays_id: paysId, entrepot: 'Entrepôt principal' });
       if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
     }
+
+    logActivity({
+      module: 'stock',
+      action: 'update',
+      entity_id: existing?.id || product.id,
+      entity_label: `Mouvement stock ${product.name} (${mvtType === 'entree' ? '+' : '-'}${qty} ${unite})`,
+      pays_id: paysId,
+      details: { product_name: product.name, type: mvtType, quantity: qty, reason: mvtRaison },
+      user,
+    });
 
     toast({ title: 'Mouvement enregistré', description: `${mvtType === 'entree' ? 'Entrée' : 'Sortie'} de ${qty} ${unite}(s)` });
     setMovementOpen(false);

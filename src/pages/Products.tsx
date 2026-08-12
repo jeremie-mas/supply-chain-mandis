@@ -4,6 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { PAYS_LIST } from '@/types/auth';
 import { supabase } from '@/integrations/supabase/client';
 import { useViewSettings } from '@/hooks/useModuleAccess';
+import { logActivity } from '@/lib/activityLogger';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -147,7 +148,18 @@ const Products = () => {
       };
       const { error } = await supabase.from('products').update(updates).eq('id', editingProduct.id);
       if (error) toast({ title: 'Erreur', description: error.message, variant: 'destructive' });
-      else { toast({ title: 'Produit modifié' }); setFormOpen(false); fetchProducts(); }
+      else {
+        logActivity({
+          module: 'products',
+          action: 'update',
+          entity_id: editingProduct.id,
+          entity_label: `Produit ${form.name} (${form.reference})`,
+          user,
+        });
+        toast({ title: 'Produit modifié' });
+        setFormOpen(false);
+        fetchProducts();
+      }
     } else {
       const insert: TablesInsert<'products'> = {
         name: form.name, reference: form.reference, category: form.category,
@@ -155,9 +167,20 @@ const Products = () => {
         unite: form.unite, colisage: form.colisage || null, sous_type: form.sous_type || null,
         pays_id: null, is_active: form.is_active,
       };
-      const { error } = await supabase.from('products').insert(insert);
+      const { data: created, error } = await supabase.from('products').insert(insert).select().single();
       if (error) toast({ title: 'Erreur', description: error.message, variant: 'destructive' });
-      else { toast({ title: 'Produit ajouté' }); setFormOpen(false); fetchProducts(); }
+      else {
+        logActivity({
+          module: 'products',
+          action: 'create',
+          entity_id: created?.id,
+          entity_label: `Produit ${form.name} (${form.reference})`,
+          user,
+        });
+        toast({ title: 'Produit ajouté' });
+        setFormOpen(false);
+        fetchProducts();
+      }
     }
     setSaving(false);
   };
@@ -166,7 +189,17 @@ const Products = () => {
     if (!deleteTarget) return;
     const { error } = await supabase.from('products').delete().eq('id', deleteTarget.id);
     if (error) toast({ title: 'Erreur', description: error.message, variant: 'destructive' });
-    else { toast({ title: 'Produit supprimé' }); fetchProducts(); }
+    else {
+      logActivity({
+        module: 'products',
+        action: 'delete',
+        entity_id: deleteTarget.id,
+        entity_label: `Produit ${deleteTarget.name}`,
+        user,
+      });
+      toast({ title: 'Produit supprimé' });
+      fetchProducts();
+    }
     setDeleteTarget(null);
   };
 

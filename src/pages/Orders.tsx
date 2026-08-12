@@ -21,6 +21,7 @@ import type { Tables } from '@/integrations/supabase/types';
 import { flowLabelForRole, PAY_BEFORE_DELIVERY_ROLES, DELIVER_BEFORE_PAY_ROLES, CAN_DEFER_PAYMENT_ROLES } from '@/lib/orderFlow';
 import { exportPDF } from '@/lib/export-utils';
 import { LocalityValue, CommercialTerrainLocalitySelector } from '@/components/LocalitySelector';
+import { logActivity } from '@/lib/activityLogger';
 
 type OrderRow = Tables<'orders'>;
 type OrderItemRow = Tables<'order_items'>;
@@ -232,6 +233,17 @@ const Orders = () => {
     if (error || !order) { toast({ title: 'Erreur', description: error?.message || 'Erreur création', variant: 'destructive' }); return; }
     const { error: itemsError } = await supabase.from('order_items').insert(itemsToInsert.map(i => ({ ...i, order_id: order.id })));
     if (itemsError) { toast({ title: 'Erreur articles', description: itemsError.message, variant: 'destructive' }); return; }
+
+    logActivity({
+      module: 'orders',
+      action: 'create',
+      entity_id: order.id,
+      entity_label: `Commande ${orderNumber}`,
+      pays_id: paysId,
+      details: { client: clientName, total },
+      user,
+    });
+
     const redirectToPayments = !!user && ['point_de_vente', 'client_grossiste'].includes(user.role);
     toast({
       title: 'Commande créée',
@@ -260,6 +272,16 @@ const Orders = () => {
       validation_do_by_name: validator,
     }).eq('id', order.id);
     if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
+
+    logActivity({
+      module: 'orders',
+      action: 'validate',
+      entity_id: order.id,
+      entity_label: `Commande ${order.order_number} (Validation DO)`,
+      pays_id: order.pays_id,
+      user,
+    });
+
     toast({ title: 'Validée par le DO', description: `${order.order_number} — Le Responsable Ventes a été notifié.` });
     setSelectedOrder(null); fetchOrders();
   };
@@ -273,6 +295,16 @@ const Orders = () => {
       validation_ventes_by_name: validator,
     }).eq('id', order.id);
     if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
+
+    logActivity({
+      module: 'orders',
+      action: 'validate',
+      entity_id: order.id,
+      entity_label: `Commande ${order.order_number} (Validation Ventes)`,
+      pays_id: order.pays_id,
+      user,
+    });
+
     toast({ title: 'Commande validée', description: `${order.order_number} — Le client peut procéder au paiement. Stock décrémenté.` });
     setSelectedOrder(null); fetchOrders();
   };
@@ -287,6 +319,16 @@ const Orders = () => {
       payment_validated_at: new Date().toISOString(),
     }).eq('id', order.id);
     if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
+
+    logActivity({
+      module: 'payments',
+      action: 'validate',
+      entity_id: order.id,
+      entity_label: `Paiement ${order.order_number}`,
+      pays_id: order.pays_id,
+      user,
+    });
+
     toast({ title: 'Paiement validé', description: `${order.order_number} — Logistique notifiée pour expédition.` });
     setValidatePay(null);
     setSelectedOrder(null);
@@ -297,6 +339,16 @@ const Orders = () => {
   const handleMarkShipped = async (order: OrderWithItems) => {
     const { error } = await supabase.from('orders').update({ status: 'en_livraison' }).eq('id', order.id);
     if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
+
+    logActivity({
+      module: 'orders',
+      action: 'status_change',
+      entity_id: order.id,
+      entity_label: `Commande ${order.order_number} (Expédiée)`,
+      pays_id: order.pays_id,
+      user,
+    });
+
     toast({ title: 'Commande expédiée', description: `${order.order_number} — Le client peut suivre la livraison en temps réel.` });
     setSelectedOrder(null);
     fetchOrders();
@@ -332,6 +384,15 @@ const Orders = () => {
     const { error } = await supabase.from('orders').update(updates).eq('id', confirmOrder.id);
     setConfirmSubmitting(false);
     if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
+
+    logActivity({
+      module: 'deliveries',
+      action: confirmStatus === 'conforme' ? 'update' : 'cancel',
+      entity_id: confirmOrder.id,
+      entity_label: `Livraison ${confirmOrder.order_number} (${confirmStatus})`,
+      pays_id: confirmOrder.pays_id,
+      user,
+    });
     toast({
       title: confirmStatus === 'conforme' ? 'Livraison confirmée' : 'Litige enregistré',
       description: confirmStatus === 'conforme' ? 'Merci d\'avoir confirmé la réception.' : 'Notre équipe va vous recontacter.',
