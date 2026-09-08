@@ -39,16 +39,30 @@ export default function Assistant() {
       const { data, error } = await supabase.functions.invoke("scm-assistant", {
         body: { messages: next },
       });
-      if (error) throw error;
+
+      // Extract the real error message from the Edge Function response body
+      if (error) {
+        // supabase-js wraps 4xx/5xx responses — try to get the body
+        let msg = error.message ?? "Échec de l'assistant";
+        try {
+          const ctx = (error as any).context;
+          if (ctx) {
+            const body = typeof ctx === "string" ? JSON.parse(ctx) : await ctx?.json?.();
+            if (body?.error) msg = body.error;
+          }
+        } catch (_) { /* ignore parse errors */ }
+        throw new Error(msg);
+      }
       if ((data as any)?.error) throw new Error((data as any).error);
       setMessages([...next, { role: "assistant", content: (data as any)?.reply ?? "" }]);
     } catch (e: any) {
-      toast({ title: "Erreur", description: e?.message ?? "Échec de l'assistant", variant: "destructive" });
+      toast({ title: "Erreur Assistant", description: e?.message ?? "Échec de l'assistant", variant: "destructive" });
       setMessages(next);
     } finally {
       setLoading(false);
     }
   };
+
 
   return (
     <div className="p-6 max-w-5xl mx-auto h-[calc(100vh-4rem)] flex flex-col">

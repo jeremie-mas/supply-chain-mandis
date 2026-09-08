@@ -58,19 +58,19 @@ export const isClientRole = (role: UserRole | undefined | null): boolean =>
   !!role && CLIENT_ROLES.includes(role);
 
 /**
- * Rôles « gestionnaires de vouchers » : le responsable de vente gère et expédie
- * les vouchers, secondé par les rôles de supervision. Doit refléter la fonction
- * SQL `is_voucher_manager`.
+ * Rôles « gestionnaires de vouchers » : le responsable des ventes est le seul
+ * gestionnaire opérationnel des vouchers (création, import, attribution).
+ * Les rôles globaux (administrateur, manager_general, directeur_operations)
+ * y ont accès via leur bypass global `isGlobalRole`.
+ * Doit refléter la fonction SQL `is_voucher_manager`.
  */
 export const VOUCHER_MANAGER_ROLES: UserRole[] = [
-  ...GLOBAL_ROLES,
-  'responsable_operations_pays',
   'responsable_ventes',
 ];
 
 /** Le rôle peut-il gérer (lister/enregistrer) les vouchers en base ? */
 export const isVoucherManager = (role: UserRole | undefined | null): boolean =>
-  !!role && VOUCHER_MANAGER_ROLES.includes(role);
+  !!role && (VOUCHER_MANAGER_ROLES.includes(role) || GLOBAL_ROLES.includes(role));
 
 /**
  * Rôles qui affichent l'identité visuelle « New World » (logo bleu, barre,

@@ -19,7 +19,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
-import { BoxIcon, Search, Plus, ArrowUpRight, ArrowDownRight, AlertTriangle, Package, TrendingDown, RefreshCw, Upload } from 'lucide-react';
+import { BoxIcon, Search, Plus, ArrowUpRight, ArrowDownRight, AlertTriangle, Package, TrendingDown, RefreshCw, Upload, Sliders } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import type { Tables } from '@/integrations/supabase/types';
 
@@ -50,6 +50,14 @@ const Inventory = () => {
   const isSelfOrderer = !!user && CLIENT_ROLES.includes(user.role);
   const showDecoders = isVoucherManager(user?.role) || user?.role === 'responsable_logistique';
   const showVouchers = isVoucherManager(user?.role);
+  const canEditThreshold = !isSelfOrderer && !!user && [
+    'administrateur',
+    'manager_general',
+    'directeur_operations',
+    'responsable_logistique',
+    'responsable_operations_pays',
+  ].includes(user.role);
+
   const [importing, setImporting] = useState(false);
   const importInputRef = useRef<HTMLInputElement>(null);
   const [receivedStock, setReceivedStock] = useState<ReceivedItem[]>([]);
@@ -60,6 +68,16 @@ const Inventory = () => {
   const [mvtRaison, setMvtRaison] = useState('');
   const [voucherCount, setVoucherCount] = useState(0);
   const [allProducts, setAllProducts] = useState<ProductRow[]>([]);
+  const [activeTab, setActiveTab] = useState('inventory');
+  const [mvtFilter, setMvtFilter] = useState<'all' | 'entree' | 'sortie'>('all');
+  const [mvtSearch, setMvtSearch] = useState('');
+
+  // Modification du seuil d'alerte
+  const [thresholdOpen, setThresholdOpen] = useState(false);
+  const [selectedStockItem, setSelectedStockItem] = useState<StockWithProduct | null>(null);
+  const [newThreshold, setNewThreshold] = useState<string>('');
+  const [updatingThreshold, setUpdatingThreshold] = useState(false);
+
 
   const getPaysName = (id: string) => PAYS_LIST.find(p => p.id === id)?.nom || id;
 
@@ -69,22 +87,40 @@ const Inventory = () => {
     if (selectedPaysId !== 'all') stockQuery = stockQuery.eq('pays_id', selectedPaysId);
     const { data: stockData } = await stockQuery;
 
-    let mvtQuery = supabase.from('stock_movements').select('*, products(*)').order('created_at', { ascending: false }).limit(50);
+    // Tous les produits du catalogue (pour l'enregistrement et l'affichage des mouvements)
+    const { data: prodData } = await supabase.from('products').select('*').order('name');
+    setAllProducts((prodData as ProductRow[]) || []);
+
+    let mvtQuery = supabase.from('stock_movements').select('*, products(*)').order('created_at', { ascending: false }).limit(100);
     if (selectedPaysId !== 'all') mvtQuery = mvtQuery.eq('pays_id', selectedPaysId);
-    const { data: mvtData } = await mvtQuery;
+    const { data: mvtData, error: mvtErr } = await mvtQuery;
+
+    let movementsList: MovementWithProduct[] = [];
+    if (mvtData && !mvtErr && mvtData.length > 0) {
+      movementsList = (mvtData as any[]).map(m => ({
+        ...m,
+        products: m.products || prodData?.find(p => p.id === m.product_id) || { name: 'Produit', reference: '', category: '', unite: m.unite },
+      }));
+    } else {
+      // Fallback si la relation imbriquée products(*) a rencontré un souci
+      let rawQuery = supabase.from('stock_movements').select('*').order('created_at', { ascending: false }).limit(100);
+      if (selectedPaysId !== 'all') rawQuery = rawQuery.eq('pays_id', selectedPaysId);
+      const { data: rawMvts } = await rawQuery;
+      if (rawMvts) {
+        movementsList = rawMvts.map(m => ({
+          ...m,
+          products: prodData?.find(p => p.id === m.product_id) || { name: 'Produit', reference: '', category: '', unite: m.unite },
+        })) as any[];
+      }
+    }
 
     // Le vrai stock de vouchers = vouchers disponibles dans la table vouchers
-    // (les vouchers sont globaux, comptés tous pays confondus).
     const { count: vCount } = await supabase
       .from('vouchers').select('id', { count: 'exact', head: true }).eq('status', 'disponible');
     setVoucherCount(vCount || 0);
 
-    // Tous les produits du catalogue (pour l'enregistrement de mouvement).
-    const { data: prodData } = await supabase.from('products').select('*').eq('is_active', true).order('name');
-    setAllProducts((prodData as ProductRow[]) || []);
-
     setStockItems((stockData as StockWithProduct[]) || []);
-    setMovements((mvtData as MovementWithProduct[]) || []);
+    setMovements(movementsList);
     setLoading(false);
   };
 
@@ -114,10 +150,11 @@ const Inventory = () => {
     else fetchData();
   }, [selectedPaysId, user?.id]);
 
-  // Realtime subscription for stock changes
+  // Realtime subscription for stock and movements changes
   useEffect(() => {
     const channel = supabase.channel('stock-changes')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'stock' }, () => fetchData())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_movements' }, () => fetchData())
       .subscribe();
     return () => { supabase.removeChannel(channel); };
   }, [selectedPaysId]);
@@ -129,7 +166,23 @@ const Inventory = () => {
     return matchSearch && matchCat;
   });
 
-  const lowStockItems = stockItems.filter(s => getStockAlert(s.quantite, s.products.category, s.products.voucher_formule).isAlert);
+  const filteredMovements = movements.filter(m => {
+    const matchType = mvtFilter === 'all' || m.type === mvtFilter;
+    const prodName = m.products?.name || '';
+    const ref = m.products?.reference || '';
+    const raison = m.raison || '';
+    const uName = m.user_name || '';
+    const matchSearch = !mvtSearch.trim() ||
+      prodName.toLowerCase().includes(mvtSearch.toLowerCase()) ||
+      ref.toLowerCase().includes(mvtSearch.toLowerCase()) ||
+      raison.toLowerCase().includes(mvtSearch.toLowerCase()) ||
+      uName.toLowerCase().includes(mvtSearch.toLowerCase());
+    return matchType && matchSearch;
+  });
+
+  const lowStockItems = stockItems.filter(s =>
+    getStockAlert(s.quantite, s.products.category, s.products.voucher_formule, s.seuil_min).isAlert
+  );
   const totalCartons = stockItems.filter(s => s.products.category === 'Décodeur').reduce((sum, s) => sum + s.quantite, 0);
   const totalKits = stockItems.filter(s => s.products.category === 'Kit Parabole').reduce((sum, s) => sum + s.quantite, 0);
   const totalVouchers = voucherCount; // depuis la table vouchers (disponibles)
@@ -143,8 +196,55 @@ const Inventory = () => {
   };
 
   const getStockStatus = (item: StockWithProduct) => {
-    const a = getStockAlert(item.quantite, item.products.category, item.products.voucher_formule);
+    const a = getStockAlert(item.quantite, item.products.category, item.products.voucher_formule, item.seuil_min);
     return { label: a.label, className: a.className, icon: STATUS_ICONS[a.level] };
+  };
+
+  const openThresholdModal = (item: StockWithProduct) => {
+    setSelectedStockItem(item);
+    setNewThreshold(String(item.seuil_min ?? 10));
+    setThresholdOpen(true);
+  };
+
+  const handleSaveThreshold = async () => {
+    if (!selectedStockItem) return;
+    const val = parseInt(newThreshold, 10);
+    if (isNaN(val) || val < 0) {
+      toast({ title: 'Valeur invalide', description: 'Le seuil doit être un nombre positif ou nul.', variant: 'destructive' });
+      return;
+    }
+
+    setUpdatingThreshold(true);
+    const { error } = await supabase
+      .from('stock')
+      .update({ seuil_min: val })
+      .eq('id', selectedStockItem.id);
+
+    if (error) {
+      toast({ title: 'Erreur', description: error.message, variant: 'destructive' });
+    } else {
+      logActivity({
+        module: 'stock',
+        action: 'update',
+        entity_id: selectedStockItem.id,
+        entity_label: `Seuil stock ${selectedStockItem.products.name} (${selectedStockItem.seuil_min} -> ${val})`,
+        pays_id: selectedStockItem.pays_id,
+        details: {
+          product_name: selectedStockItem.products.name,
+          old_threshold: selectedStockItem.seuil_min,
+          new_threshold: val,
+        },
+        user,
+      });
+
+      toast({
+        title: 'Seuil mis à jour',
+        description: `Le seuil d'alerte pour "${selectedStockItem.products.name}" est désormais de ${val}.`,
+      });
+      setThresholdOpen(false);
+      fetchData();
+    }
+    setUpdatingThreshold(false);
   };
 
   const formatQte = (item: StockWithProduct) => {
@@ -259,7 +359,18 @@ const Inventory = () => {
         ok++;
       }
 
-      if (ok > 0) { toast({ title: 'Import réussi', description: `${ok} ligne(s) importée(s) en stock.` }); fetchData(); }
+      if (ok > 0) {
+        logActivity({
+          module: 'stock',
+          action: 'create',
+          entity_label: `Entrée de stock via import (${ok} ligne(s))`,
+          pays_id: paysId,
+          details: { count: ok, file: file.name },
+          user,
+        });
+        toast({ title: 'Import réussi', description: `${ok} ligne(s) d'entrée(s) de stock importée(s).` });
+        fetchData();
+      }
       if (skipped > 0) toast({ title: `${skipped} ligne(s) ignorée(s)`, description: 'Référence introuvable ou quantité invalide.', variant: 'destructive' });
     } catch {
       toast({ title: 'Erreur', description: 'Impossible de lire le fichier.', variant: 'destructive' });
@@ -462,6 +573,7 @@ const Inventory = () => {
                       {v('quantite') && <TableHead className="text-right">Stock</TableHead>}
                       {v('seuil_min') && <TableHead className="text-right">Seuil min.</TableHead>}
                       <TableHead>Statut</TableHead>
+                      {canEditThreshold && <TableHead className="w-[80px] text-right">Action</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -477,12 +589,30 @@ const Inventory = () => {
                           {v('category') && <TableCell><Badge variant="outline">{item.products.category}</Badge></TableCell>}
                           {v('pays_id') && selectedPaysId === 'all' && <TableCell>{getPaysName(item.pays_id)}</TableCell>}
                           {v('quantite') && <TableCell className="text-right font-semibold">{formatQte(item)}</TableCell>}
-                          {v('seuil_min') && <TableCell className="text-right text-muted-foreground">{item.seuil_min}</TableCell>}
+                          {v('seuil_min') && (
+                            <TableCell className="text-right font-mono text-muted-foreground">
+                              {item.seuil_min}
+                            </TableCell>
+                          )}
                           <TableCell>
                             <Badge className={`gap-1 border-transparent ${status.className}`}>
                               <StatusIcon className="h-3 w-3" />{status.label}
                             </Badge>
                           </TableCell>
+                          {canEditThreshold && (
+                            <TableCell className="text-right">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-8 px-2 text-xs gap-1 text-muted-foreground hover:text-foreground hover:bg-muted"
+                                title="Modifier le seuil d'alerte"
+                                onClick={() => openThresholdModal(item)}
+                              >
+                                <Sliders className="h-3.5 w-3.5" />
+                                <span className="hidden sm:inline">Seuil</span>
+                              </Button>
+                            </TableCell>
+                          )}
                         </TableRow>
                       );
                     })}
@@ -498,6 +628,43 @@ const Inventory = () => {
         <TabsContent value="movements">
           <Card>
             <div className="p-6">
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mb-4">
+                <div className="relative w-full sm:w-72">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    placeholder="Filtrer les mouvements..."
+                    className="pl-9"
+                    value={mvtSearch}
+                    onChange={e => setMvtSearch(e.target.value)}
+                  />
+                </div>
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                  <Button
+                    variant={mvtFilter === 'all' ? 'default' : 'outline'}
+                    size="sm"
+                    onClick={() => setMvtFilter('all')}
+                  >
+                    Tous ({movements.length})
+                  </Button>
+                  <Button
+                    variant={mvtFilter === 'entree' ? 'default' : 'outline'}
+                    size="sm"
+                    className={mvtFilter === 'entree' ? 'bg-emerald-600 hover:bg-emerald-700' : ''}
+                    onClick={() => setMvtFilter('entree')}
+                  >
+                    📥 Entrées ({movements.filter(m => m.type === 'entree').length})
+                  </Button>
+                  <Button
+                    variant={mvtFilter === 'sortie' ? 'default' : 'outline'}
+                    size="sm"
+                    className={mvtFilter === 'sortie' ? 'bg-red-600 hover:bg-red-700' : ''}
+                    onClick={() => setMvtFilter('sortie')}
+                  >
+                    📤 Sorties ({movements.filter(m => m.type === 'sortie').length})
+                  </Button>
+                </div>
+              </div>
+
               <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
@@ -512,33 +679,37 @@ const Inventory = () => {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {movements.map(m => (
+                  {filteredMovements.map(m => (
                     <TableRow key={m.id}>
-                      <TableCell className="text-sm text-muted-foreground">
+                      <TableCell className="text-sm text-muted-foreground whitespace-nowrap">
                         {new Date(m.created_at).toLocaleString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
                       </TableCell>
                       <TableCell className="font-medium">
-                        {m.products.name}{m.products.sous_type ? ` ${m.products.sous_type}` : ''}
+                        {m.products?.name || 'Produit'}{m.products?.sous_type ? ` ${m.products.sous_type}` : ''}
                       </TableCell>
                       <TableCell>
-                        <span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium ${
-                          m.type === 'entree' ? 'bg-emerald-100 text-emerald-700' :
-                          m.type === 'sortie' ? 'bg-red-100 text-red-700' : 'bg-blue-100 text-blue-700'
+                        <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold ${
+                          m.type === 'entree' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' :
+                          m.type === 'sortie' ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300' : 'bg-blue-100 text-blue-800'
                         }`}>
-                          {m.type === 'entree' ? <ArrowDownRight className="h-3 w-3" /> : m.type === 'sortie' ? <ArrowUpRight className="h-3 w-3" /> : <RefreshCw className="h-3 w-3" />}
+                          {m.type === 'entree' ? <ArrowDownRight className="h-3.5 w-3.5" /> : m.type === 'sortie' ? <ArrowUpRight className="h-3.5 w-3.5" /> : <RefreshCw className="h-3.5 w-3.5" />}
                           {m.type === 'entree' ? 'Entrée' : m.type === 'sortie' ? 'Sortie' : 'Ajustement'}
                         </span>
                       </TableCell>
                       <TableCell className="text-right font-semibold">{m.quantite} {m.unite}</TableCell>
-                      <TableCell className="text-sm text-muted-foreground max-w-[200px] truncate">{m.raison}</TableCell>
-                      <TableCell className="text-sm">{m.user_name}</TableCell>
-                      {selectedPaysId === 'all' && <TableCell><Badge variant="outline">{PAYS_LIST.find(p => p.id === m.pays_id)?.code}</Badge></TableCell>}
+                      <TableCell className="text-sm text-muted-foreground max-w-[250px] truncate" title={m.raison || ''}>{m.raison || '—'}</TableCell>
+                      <TableCell className="text-sm">{m.user_name || 'Système'}</TableCell>
+                      {selectedPaysId === 'all' && <TableCell><Badge variant="outline">{PAYS_LIST.find(p => p.id === m.pays_id)?.code || m.pays_id}</Badge></TableCell>}
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
               </div>
-              {movements.length === 0 && <div className="text-center py-8 text-muted-foreground">Aucun mouvement enregistré.</div>}
+              {filteredMovements.length === 0 && (
+                <div className="text-center py-8 text-muted-foreground">
+                  Aucun mouvement trouvé.
+                </div>
+              )}
             </div>
           </Card>
         </TabsContent>
@@ -554,21 +725,52 @@ const Inventory = () => {
                 </div>
               ) : (
                 lowStockItems.map(item => {
-                  const alert = getStockAlert(item.quantite, item.products.category, item.products.voucher_formule);
+                  const alert = getStockAlert(item.quantite, item.products.category, item.products.voucher_formule, item.seuil_min);
+                  const unit = item.products.category === 'Décodeur' ? 'cartons' : item.products.unite + 's';
                   return (
-                  <div key={item.id} className="flex items-center justify-between p-4 rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-900/10 dark:border-amber-800">
-                    <div className="flex items-center gap-3">
-                      <AlertTriangle className="h-5 w-5 text-amber-500" />
-                      <div>
-                        <p className="font-medium">{item.products.name}{item.products.sous_type ? ` ${item.products.sous_type}` : ''}</p>
-                        <p className="text-sm text-muted-foreground">{item.products.reference} • {getPaysName(item.pays_id)}</p>
+                    <div key={item.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-lg border border-amber-200 bg-amber-50/60 dark:bg-amber-900/10 dark:border-amber-800">
+                      <div className="flex items-start gap-3">
+                        <AlertTriangle className="h-5 w-5 text-amber-500 mt-0.5 shrink-0" />
+                        <div>
+                          <p className="font-semibold text-foreground">{item.products.name}{item.products.sous_type ? ` ${item.products.sous_type}` : ''}</p>
+                          <p className="text-xs text-muted-foreground">{item.products.reference} • {getPaysName(item.pays_id)}</p>
+                          <p className="text-sm mt-1">
+                            <span className="font-medium text-foreground">Stock actuel : </span>
+                            <span className="font-bold text-amber-700 dark:text-amber-400">{item.quantite} {unit}</span>
+                            <span className="text-muted-foreground"> (Seuil d'alerte configuré : <strong className="text-foreground">{item.seuil_min}</strong>)</span>
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 self-end sm:self-center">
+                        <Badge className={`border-transparent ${alert.className}`}>{alert.label}</Badge>
+                        {canEditThreshold && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 gap-1 text-xs"
+                            onClick={() => openThresholdModal(item)}
+                          >
+                            <Sliders className="h-3.5 w-3.5" />
+                            Ajuster seuil
+                          </Button>
+                        )}
+                        {!isSelfOrderer && (
+                          <Button
+                            variant="default"
+                            size="sm"
+                            className="h-8 gap-1 text-xs"
+                            onClick={() => {
+                              setMvtProduct(item.product_id);
+                              setMvtType('entree');
+                              setMovementOpen(true);
+                            }}
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            Entrée stock
+                          </Button>
+                        )}
                       </div>
                     </div>
-                    <div className="text-right flex flex-col items-end gap-1">
-                      <Badge className={`border-transparent ${alert.className}`}>{alert.label}</Badge>
-                      <p className="font-bold text-amber-600">{item.quantite} {item.products.category === 'Décodeur' ? 'cartons' : item.products.unite + 's'}</p>
-                    </div>
-                  </div>
                   );
                 })
               )}
@@ -590,6 +792,71 @@ const Inventory = () => {
           </TabsContent>
         )}
       </Tabs>
+
+      {/* Modal de modification du seuil */}
+      <Dialog open={thresholdOpen} onOpenChange={setThresholdOpen}>
+        <DialogContent className="sm:max-w-[425px]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Sliders className="h-5 w-5 text-primary" />
+              Définir le seuil d'alerte
+            </DialogTitle>
+            <DialogDescription>
+              Configurez le seuil de stock minimal pour déclencher les alertes et notifications automatiques.
+            </DialogDescription>
+          </DialogHeader>
+
+          {selectedStockItem && (
+            <div className="space-y-4 py-2">
+              <div className="bg-muted/50 p-3 rounded-lg space-y-1.5 text-sm border">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Produit :</span>
+                  <span className="font-semibold">{selectedStockItem.products.name}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Référence :</span>
+                  <span className="font-mono text-xs">{selectedStockItem.products.reference}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Pays :</span>
+                  <span>{getPaysName(selectedStockItem.pays_id)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Stock actuel :</span>
+                  <span className="font-bold">{formatQte(selectedStockItem)}</span>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="threshold-input">
+                  Nouveau seuil minimal d'alerte ({selectedStockItem.products.category === 'Décodeur' ? 'cartons' : selectedStockItem.products.unite + 's'})
+                </Label>
+                <Input
+                  id="threshold-input"
+                  type="number"
+                  min="0"
+                  value={newThreshold}
+                  onChange={e => setNewThreshold(e.target.value)}
+                  placeholder="Ex: 20"
+                  autoFocus
+                />
+                <p className="text-xs text-muted-foreground">
+                  Une alerte sera déclenchée dès que le stock descend à ce niveau ou en dessous.
+                </p>
+              </div>
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setThresholdOpen(false)} disabled={updatingThreshold}>
+              Annuler
+            </Button>
+            <Button className="gradient-primary" onClick={handleSaveThreshold} disabled={updatingThreshold}>
+              {updatingThreshold ? 'Enregistrement...' : 'Enregistrer le seuil'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };

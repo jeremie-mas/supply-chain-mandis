@@ -157,7 +157,7 @@ const Dashboard = () => {
       }
 
       const alerts = stockItems
-        .filter((s: any) => getStockAlert(s.quantite, s.products?.category, s.products?.voucher_formule).isAlert)
+        .filter((s: any) => getStockAlert(s.quantite, s.products?.category, s.products?.voucher_formule, s.seuil_min).isAlert)
         .map((s: any) => ({
           name: s.products?.name || 'Inconnu',
           quantite: s.quantite,
@@ -482,13 +482,13 @@ const Dashboard = () => {
               <div className="space-y-3">
                 {stockAlerts.length === 0 && <p className="text-sm text-muted-foreground">Aucune alerte de stock</p>}
                 {stockAlerts.slice(0, 5).map((item) => {
-                  const alert = getStockAlert(item.quantite, item.category, item.voucher_formule);
+                  const alert = getStockAlert(item.quantite, item.category, item.voucher_formule, item.seuil_min);
                   return (
                     <div key={item.name} className="p-3 rounded-lg bg-muted/30 hover:bg-muted/50 transition-colors">
                       <div className="flex items-center justify-between gap-2">
                         <div className="min-w-0">
                           <p className="font-medium text-foreground text-sm truncate">{item.name}</p>
-                          <p className="text-xs text-muted-foreground">{item.category}</p>
+                          <p className="text-xs text-muted-foreground">{item.category} • Seuil: {item.seuil_min}</p>
                         </div>
                         <div className="flex items-center gap-2 flex-shrink-0">
                           <span className="text-sm font-bold text-foreground">{item.quantite}</span>

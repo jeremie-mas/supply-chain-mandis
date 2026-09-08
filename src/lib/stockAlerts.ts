@@ -41,18 +41,30 @@ const INFO: Record<StockAlertLevel, Omit<StockAlertInfo, 'isAlert'>> = {
 };
 
 /**
- * Calcule le niveau d'alerte d'un produit en fonction de sa catégorie et de sa
- * quantité, selon les seuils définis ci-dessus.
+ * Calcule le niveau d'alerte d'un produit en fonction de sa quantité et
+ * soit de son seuil personnalisé (seuilMin), soit des seuils par défaut.
  */
 export function getStockAlert(
   quantite: number,
   category?: string | null,
   voucherFormule?: string | null,
+  seuilMin?: number | null,
 ): StockAlertInfo {
   let level: StockAlertLevel;
 
   if (quantite <= 0) {
     level = 'rupture';
+  } else if (typeof seuilMin === 'number' && seuilMin > 0) {
+    // Seuil personnalisé défini sur la ligne de stock
+    if (quantite <= Math.max(1, Math.floor(seuilMin * 0.33))) {
+      level = 'urgence';
+    } else if (quantite <= seuilMin) {
+      level = 'alerte';
+    } else if (quantite <= Math.ceil(seuilMin * 1.25)) {
+      level = 'vigilance';
+    } else {
+      level = 'ok';
+    }
   } else if (isVoucherProduct(category, voucherFormule)) {
     level = quantite <= VOUCHER_ALERT_THRESHOLD ? 'alerte' : 'ok';
   } else if (quantite <= CARTON_THRESHOLDS.urgence) {

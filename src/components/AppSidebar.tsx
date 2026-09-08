@@ -35,6 +35,7 @@ import {
   History,
   Sparkles,
   Tv,
+  Store,
 } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -79,21 +80,22 @@ interface MenuItem {
 }
 
 const menuItems: MenuItem[] = [
-  { title: 'Tableau de bord', url: '/dashboard', icon: LayoutDashboard, roles: 'all' },
+  { title: 'Tableau de bord', url: '/dashboard', icon: LayoutDashboard, moduleKey: 'dashboard', roles: 'all' },
   { title: 'Commandes', url: '/dashboard/orders', icon: ShoppingCart, moduleKey: 'orders', roles: 'all' },
   { title: 'Stocks', url: '/dashboard/inventory', icon: BoxIcon, moduleKey: 'inventory', roles: 'all' },
   { title: 'Produits', url: '/dashboard/products', icon: Package, moduleKey: 'products', roles: 'all' },
   { title: 'Livraisons', url: '/dashboard/deliveries', icon: Truck, moduleKey: 'deliveries', roles: 'all' },
   { title: 'Paiements', url: '/dashboard/payments', icon: Wallet, moduleKey: 'payments', roles: 'all' },
   { title: 'Documents', url: '/dashboard/documents', icon: FileText, moduleKey: 'documents', roles: 'all' },
-  { title: 'Abonnements', url: '/dashboard/subscriptions', icon: Tv, moduleKey: 'subscriptions', roles: ['point_de_vente','boutique','commercial_terrain','vendeur','manager_general','directeur_operations','responsable_ventes','responsable_operations_pays','responsable_regional','administrateur'] },
+  { title: 'Abonnements', url: '/dashboard/subscriptions', icon: Tv, moduleKey: 'subscriptions', roles: 'all' },
+  { title: 'Suivi Boutiques', url: '/dashboard/shops', icon: Store, moduleKey: 'shops', roles: 'all' },
   { title: 'Rapports', url: '/dashboard/reports', icon: BarChart3, moduleKey: 'reports', roles: 'all' },
-  { title: 'Assistant IA', url: '/dashboard/assistant', icon: Sparkles, moduleKey: 'assistant', roles: ['manager_general', 'directeur_operations', 'administrateur', 'responsable_operations_pays', 'responsable_regional', 'responsable_ventes', 'comptable', 'responsable_logistique'] },
+  { title: 'Assistant IA', url: '/dashboard/assistant', icon: Sparkles, moduleKey: 'assistant', roles: 'all' },
 ];
 
 const settingsItems: MenuItem[] = [
-  { title: 'Historique', url: '/dashboard/activity', icon: History, moduleKey: 'activity', roles: ['manager_general', 'directeur_operations', 'administrateur', 'responsable_operations_pays', 'responsable_regional'] },
-  { title: 'Paramètres', url: '/dashboard/settings', icon: Settings, moduleKey: 'settings', roles: ['manager_general', 'directeur_operations', 'administrateur'] },
+  { title: 'Historique', url: '/dashboard/activity', icon: History, moduleKey: 'activity', roles: 'all' },
+  { title: 'Paramètres', url: '/dashboard/settings', icon: Settings, moduleKey: 'settings', roles: 'all' },
 ];
 
 export function AppSidebar() {
@@ -135,7 +137,6 @@ export function AppSidebar() {
     if (!user) return false;
     if (!item.moduleKey) return true;
     if (isGlobalRole(user.role)) return true;
-    if (item.roles !== 'all' && !item.roles.includes(user.role)) return false;
     return hasModuleAccess(item.moduleKey);
   };
 

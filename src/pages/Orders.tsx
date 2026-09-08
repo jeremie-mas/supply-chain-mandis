@@ -380,7 +380,52 @@ const Orders = () => {
       delivery_photo_url: photoUrl,
       delivery_confirmed_at: new Date().toISOString(),
     };
-    if (confirmStatus === 'conforme') updates.status = 'livree';
+    if (confirmStatus === 'conforme') {
+      updates.status = 'livree';
+
+      // ── Enregistrement automatique des mouvements de stock (Sortie) ──
+      const { data: orderItems } = await supabase
+        .from('order_items')
+        .select('*')
+        .eq('order_id', confirmOrder.id);
+
+      const paysId = confirmOrder.pays_id || user?.paysId || 'ci';
+      const userName = user ? `${user.firstName} ${user.lastName}` : 'Client / Livreur';
+
+      if (orderItems && orderItems.length > 0) {
+        const { data: allProds } = await supabase.from('products').select('id, name, reference');
+        for (const item of orderItems) {
+          const prodId = item.product_id || allProds?.find(p => p.name.toLowerCase() === item.product_name.toLowerCase() || item.product_name.toLowerCase().includes(p.name.toLowerCase()))?.id;
+          if (prodId) {
+            // Mouvement de sortie de stock
+            await supabase.from('stock_movements').insert({
+              product_id: prodId,
+              type: 'sortie',
+              quantite: item.quantity,
+              unite: 'pièce',
+              raison: `Livraison commande ${confirmOrder.order_number}`,
+              user_name: userName,
+              pays_id: paysId,
+            });
+
+            // Décrémentation du stock
+            const { data: existingStock } = await supabase
+              .from('stock')
+              .select('id, quantite')
+              .eq('product_id', prodId)
+              .eq('pays_id', paysId)
+              .maybeSingle();
+
+            if (existingStock) {
+              await supabase
+                .from('stock')
+                .update({ quantite: Math.max(0, existingStock.quantite - item.quantity) })
+                .eq('id', existingStock.id);
+            }
+          }
+        }
+      }
+    }
     const { error } = await supabase.from('orders').update(updates).eq('id', confirmOrder.id);
     setConfirmSubmitting(false);
     if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }

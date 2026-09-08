@@ -1,5 +1,8 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
+import * as XLSX from 'xlsx';
 import { useAuth } from '@/contexts/AuthContext';
+import { PAYS_LIST } from '@/types/auth';
+import { logActivity } from '@/lib/activityLogger';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -7,8 +10,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Cpu, Search, Package, Boxes, Loader2 } from 'lucide-react';
-import type { Tables } from '@/integrations/supabase/types';
+import { Cpu, Search, Package, Boxes, Loader2, Upload } from 'lucide-react';
+import { useToast } from '@/hooks/use-toast';
+import type { Tables, TablesInsert } from '@/integrations/supabase/types';
 
 type Decoder = Tables<'decoders'> & { orders?: { order_number: string } | null };
 
@@ -25,14 +29,31 @@ const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'outline'> = {
 
 const PAGE_SIZE = 50;
 
+const normalizeHeader = (value: string) => value.trim().toLowerCase().replace(/[ _-]+/g, '');
+
+const readColumn = (row: Record<string, unknown>, ...headers: string[]) => {
+  for (const header of headers) {
+    const expected = normalizeHeader(header);
+    const key = Object.keys(row).find(column => normalizeHeader(column) === expected);
+    if (key && row[key] !== undefined && row[key] !== null && String(row[key]).trim() !== '') {
+      return row[key];
+    }
+  }
+  return undefined;
+};
+
 const DecodersList = () => {
-  const { selectedPaysId } = useAuth();
+  const { selectedPaysId, user } = useAuth();
+  const { toast } = useToast();
   const [decoders, setDecoders] = useState<Decoder[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [cartonFilter, setCartonFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [page, setPage] = useState(1);
+  const [importing, setImporting] = useState(false);
+  const [importPaysId, setImportPaysId] = useState(selectedPaysId === 'all' ? (user?.paysId || 'none') : selectedPaysId);
+  const importInputRef = useRef<HTMLInputElement>(null);
 
   const fetchDecoders = async () => {
     setLoading(true);
@@ -44,6 +65,7 @@ const DecodersList = () => {
   };
 
   useEffect(() => { fetchDecoders(); setPage(1); }, [selectedPaysId]);
+  useEffect(() => { setImportPaysId(selectedPaysId === 'all' ? (user?.paysId || 'none') : selectedPaysId); }, [selectedPaysId]);
 
   // Liste des cartons distincts (pour le filtre).
   const cartons = useMemo(
@@ -67,11 +89,170 @@ const DecodersList = () => {
   const totalCartons = cartons.length;
   const inStock = decoders.filter(d => d.status === 'en_stock').length;
 
+  const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    setImporting(true);
+    try {
+      const workbook = XLSX.read(await file.arrayBuffer(), { cellDates: true });
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
+
+      const effectivePaysId = (importPaysId && importPaysId !== 'none')
+        ? importPaysId
+        : (selectedPaysId !== 'all' ? selectedPaysId : (user?.paysId || 'ci'));
+
+      // Recherche du produit Décodeur
+      const { data: decoderProducts } = await supabase
+        .from('products')
+        .select('*');
+
+      let decoderProduct = decoderProducts?.find(p => p.category === 'Décodeur')
+        || decoderProducts?.find(p => p.category?.toLowerCase().includes('decodeur') || p.name.toLowerCase().includes('decodeur') || p.name.toLowerCase().includes('décodeur'))
+        || decoderProducts?.[0];
+
+      // Auto-création si absent
+      if (!decoderProduct) {
+        const { data: newProd } = await supabase.from('products').insert({
+          name: 'Décodeur HD',
+          reference: 'DEC-HD-001',
+          category: 'Décodeur',
+          unite: 'carton',
+          colisage: 'Carton de 20 décodeurs',
+          prix_achat: 0,
+          prix_vente: 0,
+          is_active: true,
+        }).select().single();
+        decoderProduct = newProd as any;
+      }
+
+      const decodersToUpsert: TablesInsert<'decoders'>[] = [];
+      const distinctCartons = new Set<string>();
+      let invalid = 0;
+
+      for (const row of rows) {
+        const cartonNo = String(readColumn(row, 'carton_no', 'carton no', 'carton', 'no carton', 'no_carton', 'carton number', 'box') ?? '').trim();
+        const serialNumber = String(readColumn(row, 'serial_number', 'serial number', 'numero de serie', 'numéro de série', 'sn', 'serial', 'stb', 'decoder number') ?? '').trim();
+
+        if (!cartonNo || !serialNumber) {
+          invalid++;
+          continue;
+        }
+
+        distinctCartons.add(cartonNo);
+        decodersToUpsert.push({
+          carton_no: cartonNo,
+          serial_number: serialNumber,
+          pays_id: effectivePaysId,
+          product_id: decoderProduct?.id || null,
+          status: 'en_stock',
+        });
+      }
+
+      if (!decodersToUpsert.length) {
+        throw new Error('Aucune ligne valide. Colonnes attendues : Carton (NO), Numéro de série (SN).');
+      }
+
+      // Upsert des décodeurs
+      const { error: decodersErr } = await supabase
+        .from('decoders')
+        .upsert(decodersToUpsert, { onConflict: 'serial_number' });
+
+      if (decodersErr) throw decodersErr;
+
+      // ── Liaison directe de l'import aux entrées de stock ──
+      const cartonCount = distinctCartons.size || Math.ceil(decodersToUpsert.length / 20);
+
+      if (decoderProduct) {
+        const userName = user ? `${user.firstName} ${user.lastName}` : 'Admin';
+
+        // 1. Enregistrement du mouvement d'entrée de stock
+        const { error: mvtErr } = await supabase.from('stock_movements').insert({
+          product_id: decoderProduct.id,
+          type: 'entree',
+          quantite: cartonCount,
+          unite: 'carton',
+          raison: `Import décodeurs (${decodersToUpsert.length} SN / ${cartonCount} cartons) — ${file.name}`,
+          user_name: userName,
+          pays_id: effectivePaysId,
+        });
+        if (mvtErr) console.error("Erreur insertion stock_movements décodeurs:", mvtErr);
+
+        // 2. Mise à jour ou création du stock
+        const { data: existingStock } = await supabase
+          .from('stock')
+          .select('id, quantite')
+          .eq('product_id', decoderProduct.id)
+          .eq('pays_id', effectivePaysId)
+          .maybeSingle();
+
+        if (existingStock) {
+          await supabase
+            .from('stock')
+            .update({ quantite: existingStock.quantite + cartonCount })
+            .eq('id', existingStock.id);
+        } else {
+          await supabase
+            .from('stock')
+            .insert({
+              product_id: decoderProduct.id,
+              pays_id: effectivePaysId,
+              quantite: cartonCount,
+              entrepot: 'Entrepôt principal',
+            });
+        }
+
+        logActivity({
+          module: 'stock',
+          action: 'create',
+          entity_id: decoderProduct.id,
+          entity_label: `Entrée stock décodeurs: +${cartonCount} cartons (${decodersToUpsert.length} SN)`,
+          pays_id: effectivePaysId,
+          details: { cartonCount, decodersCount: decodersToUpsert.length, file: file.name },
+          user,
+        });
+      }
+
+      toast({
+        title: 'Import terminé avec succès',
+        description: `${decodersToUpsert.length} décodeur(s) importé(s) (${cartonCount} cartons) et entrée de stock enregistrée.${invalid ? ` (${invalid} ligne(s) ignorée(s))` : ''}`,
+      });
+
+      await fetchDecoders();
+    } catch (error) {
+      toast({
+        title: 'Import impossible',
+        description: error instanceof Error ? error.message : 'Fichier invalide.',
+        variant: 'destructive',
+      });
+    } finally {
+      setImporting(false);
+      if (importInputRef.current) importInputRef.current.value = '';
+    }
+  };
+
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-foreground">Décodeurs</h1>
-        <p className="text-muted-foreground">Liste des décodeurs par numéro de série, filtrable par carton</p>
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">Décodeurs</h1>
+          <p className="text-muted-foreground">Liste des décodeurs par numéro de série, filtrable par carton</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Select value={importPaysId} onValueChange={setImportPaysId}>
+            <SelectTrigger className="w-[180px]"><SelectValue placeholder="Pays import" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">Sélectionner un pays</SelectItem>
+              {PAYS_LIST.filter(p => p.id !== 'all').map(p => <SelectItem key={p.id} value={p.id}>{p.nom}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <input ref={importInputRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={handleImportFile} />
+          <Button variant="outline" onClick={() => importInputRef.current?.click()} disabled={importing}>
+            {importing ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Upload className="h-4 w-4 mr-2" />}
+            {importing ? 'Import en cours...' : 'Importer Décodeurs (XLSX / CSV)'}
+          </Button>
+        </div>
       </div>
 
       {/* Stats */}

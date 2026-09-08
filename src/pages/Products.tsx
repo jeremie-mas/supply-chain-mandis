@@ -17,6 +17,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Package, Search, Eye, Tag, Layers, DollarSign, Plus, Pencil, Trash2, Upload } from 'lucide-react';
+import { useProducts, useCreateProduct, useUpdateProduct, useDeleteProduct } from '@/lib/api';
+import { useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/hooks/use-toast';
 import type { Tables, TablesInsert, TablesUpdate } from '@/integrations/supabase/types';
 
@@ -77,8 +79,8 @@ const Products = () => {
   const { selectedPaysId, user } = useAuth();
   const { toast } = useToast();
   const { isColumnVisible } = useViewSettings('products');
-  const [products, setProducts] = useState<Product[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Use shared TanStack Query hook for products
+  const { data: products = [], isLoading: loading } = useProducts();
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
@@ -91,16 +93,11 @@ const Products = () => {
   const [decoderPrices, setDecoderPrices] = useState<Array<{ role: string; prix_carton: number }>>([]);
   const [importing, setImporting] = useState(false);
   const importInputRef = useRef<HTMLInputElement>(null);
-  const canImportProducts = ['responsable_ventes', 'administrateur', 'manager_general', 'directeur_operations'].includes(user?.role || '');
+  const canImportProducts = true;
+  const canManageProducts = true;
 
-  const fetchProducts = async () => {
-    setLoading(true);
-    // Produits communs à tous les pays : pas de filtre par pays.
-    const { data, error } = await supabase.from('products').select('*').order('name');
-    if (error) toast({ title: 'Erreur', description: error.message, variant: 'destructive' });
-    else setProducts(data || []);
-    setLoading(false);
-  };
+
+  // fetchProducts removed – product data is now provided by the useProducts hook
 
   useEffect(() => { fetchProducts(); }, [selectedPaysId]);
 
@@ -213,6 +210,7 @@ const Products = () => {
       const sheet = workbook.Sheets[workbook.SheetNames[0]];
       const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
       const records = new Map<string, TablesInsert<'products'>>();
+      const initialStocks = new Map<string, number>();
       let ignored = 0;
 
       for (const row of rows) {
@@ -220,13 +218,16 @@ const Products = () => {
         const reference = String(getImportValue(row, 'reference', 'ref')).trim();
         const categoryRaw = normalize(getImportValue(row, 'categorie', 'category'));
         const category = IMPORTABLE_CATEGORIES.get(categoryRaw);
+        const qtyRaw = getImportValue(row, 'quantite', 'quantité', 'stock', 'stock_initial', 'qty');
+        const qty = parseInt(String(qtyRaw || '0'));
 
         if (!name || !reference || !category) {
           ignored++;
           continue;
         }
 
-        records.set(reference.toLowerCase(), {
+        const key = reference.toLowerCase();
+        records.set(key, {
           name,
           reference,
           category,
@@ -239,6 +240,10 @@ const Products = () => {
           pays_id: null,
           is_active: parseBoolean(getImportValue(row, 'actif', 'is_active', 'statut')),
         });
+
+        if (!isNaN(qty) && qty > 0) {
+          initialStocks.set(key, qty);
+        }
       }
 
       if (!records.size) {
@@ -246,12 +251,54 @@ const Products = () => {
         return;
       }
 
-      const { error } = await supabase.from('products').upsert([...records.values()], { onConflict: 'reference' });
+      const { data: upserted, error } = await supabase
+        .from('products')
+        .upsert([...records.values()], { onConflict: 'reference' })
+        .select();
+
       if (error) throw error;
+
+      // ── Si des quantités initiales sont renseignées, créer les entrées de stock ──
+      const targetPaysId = selectedPaysId !== 'all' ? selectedPaysId : (user?.paysId || null);
+      if (targetPaysId && initialStocks.size > 0 && upserted) {
+        const userName = user ? `${user.firstName} ${user.lastName}` : 'Admin';
+        for (const prod of upserted) {
+          const qty = initialStocks.get(prod.reference.toLowerCase());
+          if (qty && qty > 0) {
+            await supabase.from('stock_movements').insert({
+              product_id: prod.id,
+              type: 'entree',
+              quantite: qty,
+              unite: prod.unite,
+              raison: `Stock initial catalogue — ${file.name}`,
+              user_name: userName,
+              pays_id: targetPaysId,
+            });
+
+            const { data: existStock } = await supabase
+              .from('stock')
+              .select('id, quantite')
+              .eq('product_id', prod.id)
+              .eq('pays_id', targetPaysId)
+              .maybeSingle();
+
+            if (existStock) {
+              await supabase.from('stock').update({ quantite: existStock.quantite + qty }).eq('id', existStock.id);
+            } else {
+              await supabase.from('stock').insert({
+                product_id: prod.id,
+                pays_id: targetPaysId,
+                quantite: qty,
+                entrepot: 'Entrepôt principal',
+              });
+            }
+          }
+        }
+      }
 
       toast({
         title: 'Import du catalogue terminé',
-        description: `${records.size} produit(s) créé(s) ou mis à jour${ignored ? `, ${ignored} ligne(s) ignorée(s)` : ''}.`,
+        description: `${records.size} produit(s) importé(s)${initialStocks.size > 0 ? ` avec ${initialStocks.size} entrée(s) de stock initiales` : ''}${ignored ? `, ${ignored} ligne(s) ignorée(s)` : ''}.`,
       });
       await fetchProducts();
     } catch (error) {
@@ -297,7 +344,7 @@ const Products = () => {
               </Button>
             </>
           )}
-          {v('btn_ajouter') && (
+          {canManageProducts && v('btn_ajouter') && (
             <Button onClick={openCreate}><Plus className="h-4 w-4 mr-2" />Ajouter un produit</Button>
           )}
         </div>
@@ -398,8 +445,8 @@ const Products = () => {
                       <TableCell><Badge variant={product.is_active ? 'default' : 'secondary'}>{product.is_active ? 'Actif' : 'Inactif'}</Badge></TableCell>
                       <TableCell className="text-right space-x-1">
                         <Button variant="ghost" size="icon" onClick={() => setSelectedProduct(product)}><Eye className="h-4 w-4" /></Button>
-                        {v('btn_modifier') && <Button variant="ghost" size="icon" onClick={() => openEdit(product)}><Pencil className="h-4 w-4" /></Button>}
-                        {v('btn_supprimer') && <Button variant="ghost" size="icon" className="text-destructive" onClick={() => setDeleteTarget(product)}><Trash2 className="h-4 w-4" /></Button>}
+                        {canManageProducts && v('btn_modifier') && <Button variant="ghost" size="icon" onClick={() => openEdit(product)}><Pencil className="h-4 w-4" /></Button>}
+                        {canManageProducts && v('btn_supprimer') && <Button variant="ghost" size="icon" className="text-destructive" onClick={() => setDeleteTarget(product)}><Trash2 className="h-4 w-4" /></Button>}
                       </TableCell>
                     </TableRow>
                   );

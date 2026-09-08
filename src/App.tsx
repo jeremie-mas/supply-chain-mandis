@@ -27,6 +27,7 @@ import NotificationsPage from "./pages/Notifications";
 import Activity from "./pages/Activity";
 import Assistant from "./pages/Assistant";
 import Subscriptions from "./pages/Subscriptions";
+import ShopsTracking from "./pages/ShopsTracking";
 
 const queryClient = new QueryClient();
 
@@ -79,6 +80,8 @@ const AppRoutes = () => {
       <Route path="/dashboard/activity" element={<DashboardRoute><Activity /></DashboardRoute>} />
       <Route path="/dashboard/assistant" element={<DashboardRoute><Assistant /></DashboardRoute>} />
       <Route path="/dashboard/subscriptions" element={<DashboardRoute><Subscriptions /></DashboardRoute>} />
+      <Route path="/dashboard/shops" element={<DashboardRoute><ShopsTracking /></DashboardRoute>} />
+      <Route path="/dashboard/boutiques" element={<Navigate to="/dashboard/shops" replace />} />
       <Route path="/dashboard/settings" element={<DashboardRoute><SettingsPage /></DashboardRoute>} />
       <Route path="/unauthorized" element={<Unauthorized />} />
       <Route path="*" element={<NotFound />} />

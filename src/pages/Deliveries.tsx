@@ -26,6 +26,18 @@ import {
 } from 'lucide-react';
 import { Textarea } from '@/components/ui/textarea';
 
+type OrderItemDetail = {
+  id: string;
+  product_name: string;
+  quantity: number;
+  product_id?: string;
+  products?: {
+    name: string;
+    category: string;
+    sous_type?: string | null;
+  } | null;
+};
+
 type FieldOrder = {
   id: string;
   order_number: string;
@@ -35,6 +47,7 @@ type FieldOrder = {
   created_at: string;
   delivery_confirmation_status: string | null;
   pays_id: string | null;
+  order_items?: OrderItemDetail[];
 };
 
 type ShipOrder = {
@@ -50,9 +63,49 @@ type ShipOrder = {
   locality_prefecture: string | null;
   locality_name: string | null;
   pays_id: string;
+  order_items?: OrderItemDetail[];
 };
 
 const formatCFA_del = (n: number) => `${n.toLocaleString()} F CFA`;
+
+const renderOrderItemsSummary = (items?: OrderItemDetail[]) => {
+  if (!items || items.length === 0) {
+    return <span className="text-muted-foreground text-xs italic">Non spécifié</span>;
+  }
+
+  const categories = Array.from(new Set(items.map(i => {
+    if (i.products?.category) return i.products.category;
+    const name = (i.product_name || '').toLowerCase();
+    if (name.includes('voucher')) return 'Voucher';
+    if (name.includes('décodeur') || name.includes('decodeur')) return 'Décodeur';
+    if (name.includes('parabole') || name.includes('kit')) return 'Kit Parabole';
+    return 'Article';
+  })));
+
+  return (
+    <div className="space-y-1 max-w-[280px]">
+      <div className="flex flex-wrap gap-1">
+        {categories.map((cat, idx) => (
+          <Badge
+            key={idx}
+            variant="outline"
+            className={`text-[11px] font-medium px-1.5 py-0 ${
+              cat === 'Décodeur' ? 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950 dark:text-blue-300' :
+              cat === 'Kit Parabole' ? 'bg-cyan-50 text-cyan-700 border-cyan-200 dark:bg-cyan-950 dark:text-cyan-300' :
+              cat === 'Voucher' ? 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950 dark:text-purple-300' :
+              'bg-muted text-foreground'
+            }`}
+          >
+            {cat}
+          </Badge>
+        ))}
+      </div>
+      <p className="text-xs text-muted-foreground line-clamp-2" title={items.map(i => `${i.product_name} (x${i.quantity})`).join(', ')}>
+        {items.map(i => `${i.product_name}${i.quantity > 1 ? ` (x${i.quantity})` : ''}`).join(', ')}
+      </p>
+    </div>
+  );
+};
 
 const Deliveries = () => {
   const { selectedPaysId, user } = useAuth();
@@ -88,10 +141,10 @@ const Deliveries = () => {
     setFieldLoading(true);
     const { data } = await supabase
       .from('orders')
-      .select('id, order_number, total, status, payment_status, created_at, delivery_confirmation_status, pays_id')
+      .select('id, order_number, total, status, payment_status, created_at, delivery_confirmation_status, pays_id, order_items(id, product_name, quantity, product_id, products(name, category, sous_type))')
       .eq('created_by', user.id)
       .order('created_at', { ascending: false });
-    setFieldOrders((data as FieldOrder[]) || []);
+    setFieldOrders((data as unknown as FieldOrder[]) || []);
     setFieldLoading(false);
   };
 
@@ -101,13 +154,13 @@ const Deliveries = () => {
     // commandes non encore validées (en_attente, validee_do).
     let query = supabase
       .from('orders')
-      .select('id, order_number, client, total, status, payment_status, created_by_role, created_at, locality_region, locality_prefecture, locality_name, pays_id')
+      .select('id, order_number, client, total, status, payment_status, created_by_role, created_at, locality_region, locality_prefecture, locality_name, pays_id, order_items(id, product_name, quantity, product_id, products(name, category, sous_type))')
       .in('status', ['en_attente', 'validee_do', 'validee_ventes', 'en_preparation', 'en_livraison', 'livree'])
       .neq('status', 'annulee')
       .order('created_at', { ascending: false });
     if (selectedPaysId !== 'all') query = query.eq('pays_id', selectedPaysId);
     const { data } = await query;
-    setShipOrders((data as ShipOrder[]) || []);
+    setShipOrders((data as unknown as ShipOrder[]) || []);
     setShipLoading(false);
   };
 
@@ -148,6 +201,49 @@ const Deliveries = () => {
     };
     if (confirmStatus === 'conforme') {
       updates.status = 'livree';
+
+      // ── Enregistrement automatique des mouvements de stock (Sortie) ──
+      const { data: orderItems } = await supabase
+        .from('order_items')
+        .select('*')
+        .eq('order_id', confirmOrder.id);
+
+      const paysId = confirmOrder.pays_id || user?.paysId || 'ci';
+      const userName = user ? `${user.firstName} ${user.lastName}` : 'Client / Livreur';
+
+      if (orderItems && orderItems.length > 0) {
+        const { data: allProds } = await supabase.from('products').select('id, name, reference');
+        for (const item of orderItems) {
+          const prodId = item.product_id || allProds?.find(p => p.name.toLowerCase() === item.product_name.toLowerCase() || item.product_name.toLowerCase().includes(p.name.toLowerCase()))?.id;
+          if (prodId) {
+            // Mouvement de sortie de stock
+            await supabase.from('stock_movements').insert({
+              product_id: prodId,
+              type: 'sortie',
+              quantite: item.quantity,
+              unite: 'pièce',
+              raison: `Livraison commande ${confirmOrder.order_number}`,
+              user_name: userName,
+              pays_id: paysId,
+            });
+
+            // Décrémentation de la quantité en stock
+            const { data: existingStock } = await supabase
+              .from('stock')
+              .select('id, quantite')
+              .eq('product_id', prodId)
+              .eq('pays_id', paysId)
+              .maybeSingle();
+
+            if (existingStock) {
+              await supabase
+                .from('stock')
+                .update({ quantite: Math.max(0, existingStock.quantite - item.quantity) })
+                .eq('id', existingStock.id);
+            }
+          }
+        }
+      }
     }
     await supabase.from('orders').update(updates).eq('id', confirmOrder.id);
     setConfirmSubmitting(false);
@@ -245,18 +341,21 @@ const Deliveries = () => {
 
         {/* À confirmer */}
         {toConfirm.length > 0 && (
-          <div className="space-y-2">
+          <div className="space-y-3">
             <p className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">En livraison — à confirmer</p>
             {toConfirm.map(o => (
               <Card key={o.id} className="border-cyan-200 bg-cyan-50/30 dark:border-cyan-800 dark:bg-cyan-950/20">
-                <CardContent className="p-4 flex items-center justify-between">
-                  <div className="space-y-0.5">
-                    <p className="font-mono font-semibold text-sm">{o.order_number}</p>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-cyan-100 text-cyan-700">
-                      <Truck className="h-3 w-3" /> En livraison
-                    </span>
+                <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <p className="font-mono font-semibold text-sm">{o.order_number}</p>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-cyan-100 text-cyan-700">
+                        <Truck className="h-3 w-3" /> En livraison
+                      </span>
+                    </div>
+                    <div>{renderOrderItemsSummary(o.order_items)}</div>
                   </div>
-                  <div className="text-right space-y-1">
+                  <div className="text-right space-y-1 self-end sm:self-center">
                     <p className="font-bold">{formatCFA_del(o.total)}</p>
                     <button
                       onClick={() => { setConfirmOrder(o); setConfirmStatus('conforme'); setConfirmNote(''); setConfirmPhoto(null); }}
@@ -273,13 +372,16 @@ const Deliveries = () => {
 
         {/* Historique */}
         {confirmed.length > 0 && (
-          <div className="space-y-2">
+          <div className="space-y-3">
             <p className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Historique — Livrées</p>
             {confirmed.map(o => (
-              <Card key={o.id} className="opacity-70">
-                <CardContent className="p-3 flex items-center justify-between">
-                  <p className="font-mono text-sm font-medium">{o.order_number}</p>
-                  <div className="flex items-center gap-3">
+              <Card key={o.id} className="opacity-80 hover:opacity-100 transition-opacity">
+                <CardContent className="p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="space-y-1">
+                    <p className="font-mono text-sm font-medium">{o.order_number}</p>
+                    <div>{renderOrderItemsSummary(o.order_items)}</div>
+                  </div>
+                  <div className="flex items-center gap-3 self-end sm:self-center">
                     <span className="text-sm font-semibold">{formatCFA_del(o.total)}</span>
                     <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-emerald-100 text-emerald-700">
                       <CheckCircle className="h-3 w-3" /> Confirmée
@@ -407,6 +509,7 @@ const Deliveries = () => {
                       <TableRow>
                         <TableHead>N° Commande</TableHead>
                         <TableHead>Client</TableHead>
+                        <TableHead>Catégorie & Produits</TableHead>
                         <TableHead>Localité</TableHead>
                         <TableHead className="text-right">Montant</TableHead>
                         <TableHead>Date</TableHead>
@@ -419,6 +522,7 @@ const Deliveries = () => {
                         <TableRow key={o.id}>
                           <TableCell className="font-mono font-semibold text-sm">{o.order_number}</TableCell>
                           <TableCell className="font-medium">{o.client}</TableCell>
+                          <TableCell>{renderOrderItemsSummary(o.order_items)}</TableCell>
                           <TableCell className="text-sm text-muted-foreground">{formatLocality(o)}</TableCell>
                           <TableCell className="text-right font-semibold">{formatCFA_del(o.total)}</TableCell>
                           <TableCell className="text-sm text-muted-foreground">
@@ -459,6 +563,7 @@ const Deliveries = () => {
                       <TableRow>
                         <TableHead>N° Commande</TableHead>
                         <TableHead>Client</TableHead>
+                        <TableHead>Catégorie & Produits</TableHead>
                         <TableHead>Localité</TableHead>
                         <TableHead className="text-right">Montant</TableHead>
                         <TableHead>Date</TableHead>
@@ -469,6 +574,7 @@ const Deliveries = () => {
                         <TableRow key={o.id}>
                           <TableCell className="font-mono font-semibold text-sm">{o.order_number}</TableCell>
                           <TableCell className="font-medium">{o.client}</TableCell>
+                          <TableCell>{renderOrderItemsSummary(o.order_items)}</TableCell>
                           <TableCell className="text-sm text-muted-foreground">{formatLocality(o)}</TableCell>
                           <TableCell className="text-right font-semibold">{formatCFA_del(o.total)}</TableCell>
                           <TableCell className="text-sm text-muted-foreground">
@@ -498,6 +604,7 @@ const Deliveries = () => {
                       <TableRow>
                         <TableHead>N° Commande</TableHead>
                         <TableHead>Client</TableHead>
+                        <TableHead>Catégorie & Produits</TableHead>
                         <TableHead>Localité</TableHead>
                         <TableHead className="text-right">Montant</TableHead>
                         <TableHead>Date</TableHead>
@@ -508,6 +615,7 @@ const Deliveries = () => {
                         <TableRow key={o.id}>
                           <TableCell className="font-mono font-semibold text-sm">{o.order_number}</TableCell>
                           <TableCell className="font-medium">{o.client}</TableCell>
+                          <TableCell>{renderOrderItemsSummary(o.order_items)}</TableCell>
                           <TableCell className="text-sm text-muted-foreground">{formatLocality(o)}</TableCell>
                           <TableCell className="text-right font-semibold">{formatCFA_del(o.total)}</TableCell>
                           <TableCell className="text-sm text-muted-foreground">
@@ -607,6 +715,7 @@ const Deliveries = () => {
                       <TableRow>
                         <TableHead>N° Commande</TableHead>
                         <TableHead>Client</TableHead>
+                        <TableHead>Catégorie & Produits</TableHead>
                         <TableHead>Localité</TableHead>
                         <TableHead className="text-right">Montant</TableHead>
                         <TableHead>Date</TableHead>
@@ -618,6 +727,7 @@ const Deliveries = () => {
                         <TableRow key={o.id}>
                           <TableCell className="font-mono font-semibold text-sm">{o.order_number}</TableCell>
                           <TableCell className="font-medium">{o.client}</TableCell>
+                          <TableCell>{renderOrderItemsSummary(o.order_items)}</TableCell>
                           <TableCell className="text-sm text-muted-foreground">{formatLocality(o)}</TableCell>
                           <TableCell className="text-right font-semibold">{formatCFA_del(o.total)}</TableCell>
                           <TableCell className="text-sm text-muted-foreground">
@@ -651,6 +761,7 @@ const Deliveries = () => {
                       <TableRow>
                         <TableHead>N° Commande</TableHead>
                         <TableHead>Client</TableHead>
+                        <TableHead>Catégorie & Produits</TableHead>
                         <TableHead>Localité</TableHead>
                         <TableHead className="text-right">Montant</TableHead>
                         <TableHead>Date</TableHead>
@@ -662,6 +773,7 @@ const Deliveries = () => {
                         <TableRow key={o.id}>
                           <TableCell className="font-mono font-semibold text-sm">{o.order_number}</TableCell>
                           <TableCell className="font-medium">{o.client}</TableCell>
+                          <TableCell>{renderOrderItemsSummary(o.order_items)}</TableCell>
                           <TableCell className="text-sm text-muted-foreground">{formatLocality(o)}</TableCell>
                           <TableCell className="text-right font-semibold">{formatCFA_del(o.total)}</TableCell>
                           <TableCell className="text-sm text-muted-foreground">

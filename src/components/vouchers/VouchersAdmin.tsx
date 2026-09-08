@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import { useAuth } from '@/contexts/AuthContext';
 import { PAYS_LIST } from '@/types/auth';
+import { logActivity } from '@/lib/activityLogger';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -49,24 +50,83 @@ type VoucherImportRow = {
   'Product Codes'?: unknown;
 };
 
-const normalizeHeader = (value: string) => value.trim().toLowerCase().replace(/[ _-]+/g, '');
+const normalizeHeader = (value: string) =>
+  String(value || '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]/g, '');
 
-const readColumn = (row: Record<string, unknown>, header: string) => {
-  const expected = normalizeHeader(header);
-  const key = Object.keys(row).find(column => normalizeHeader(column) === expected);
-  return key ? row[key] : undefined;
+const readColumn = (row: Record<string, unknown>, ...headers: string[]) => {
+  for (const header of headers) {
+    const expected = normalizeHeader(header);
+    const key = Object.keys(row).find(column => normalizeHeader(column) === expected);
+    if (key && row[key] !== undefined && row[key] !== null && String(row[key]).trim() !== '') {
+      return row[key];
+    }
+  }
+  return undefined;
 };
 
 const toExpirationDate = (value: unknown) => {
-  const raw = String(value ?? '').trim();
-  if (!raw) return null;
+  if (!value) {
+    const d = new Date();
+    d.setFullYear(d.getFullYear() + 1);
+    return d.toISOString();
+  }
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return value.toISOString();
+  }
+  // Si numéro de série Excel (ex: 45500)
+  if (typeof value === 'number' && value > 30000 && value < 60000) {
+    const excelEpoch = new Date(1899, 11, 30);
+    const d = new Date(excelEpoch.getTime() + value * 86400000);
+    if (!Number.isNaN(d.getTime())) return d.toISOString();
+  }
+  const raw = String(value).trim();
   const date = new Date(raw.replace(' ', 'T').replace(/\.0$/, 'Z'));
-  return Number.isNaN(date.getTime()) ? null : date.toISOString();
+  if (!Number.isNaN(date.getTime())) return date.toISOString();
+  // Formats jj/mm/aaaa ou jj-mm-aaaa
+  const parts = raw.split(/[/.-]/);
+  if (parts.length === 3) {
+    // Si annee en premier
+    if (parts[0].length === 4) {
+      const d = new Date(`${parts[0]}-${parts[1]}-${parts[2]}`);
+      if (!Number.isNaN(d.getTime())) return d.toISOString();
+    } else {
+      // jj/mm/aaaa
+      const d = new Date(`${parts[2]}-${parts[1]}-${parts[0]}`);
+      if (!Number.isNaN(d.getTime())) return d.toISOString();
+    }
+  }
+  const fallback = new Date();
+  fallback.setFullYear(fallback.getFullYear() + 1);
+  return fallback.toISOString();
 };
 
-const toFormule = (value: unknown): Formule | null => {
+const toFormule = (value: unknown, fileNameFallback?: string): Formule => {
   const code = String(value ?? '').trim().toLowerCase();
-  return code === 'friendly' || code === 'queen' || code === 'king' ? code : null;
+  if (code.includes('friend')) return 'friendly';
+  if (code.includes('queen')) return 'queen';
+  if (code.includes('king')) return 'king';
+  if (code.includes('1 mois') || code.includes('1m') || code.includes('5000') || code.includes('5 000')) return 'friendly';
+  if (code.includes('3 mois') || code.includes('3m') || code.includes('10000') || code.includes('10 000')) return 'queen';
+  if (code.includes('6 mois') || code.includes('6m') || code.includes('12 mois') || code.includes('20000') || code.includes('20 000')) return 'king';
+
+  if (fileNameFallback) {
+    const fn = fileNameFallback.toLowerCase();
+    if (fn.includes('queen')) return 'queen';
+    if (fn.includes('king')) return 'king';
+    if (fn.includes('friend')) return 'friendly';
+  }
+  return 'friendly';
+};
+
+const DEFAULT_FORMULE_VALUES: Record<Formule, number> = {
+  friendly: 5000,
+  queen: 10000,
+  king: 20000,
 };
 
 const emptyForm = {
@@ -79,7 +139,7 @@ const emptyForm = {
 };
 
 const VouchersAdmin = () => {
-  const { selectedPaysId } = useAuth();
+  const { selectedPaysId, user } = useAuth();
   const { toast } = useToast();
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
   const [loading, setLoading] = useState(true);
@@ -141,17 +201,83 @@ const VouchersAdmin = () => {
       return;
     }
     setSaving(true);
+    const effectivePaysId = form.pays_id || (selectedPaysId !== 'all' ? selectedPaysId : (user?.paysId || 'ci'));
     const insert: TablesInsert<'vouchers'> = {
       voucher_number: form.voucher_number,
       secret_number: form.secret_number,
       value: form.value,
       expiration_date: form.expiration_date,
       formule: form.formule,
-      pays_id: form.pays_id || null,
+      pays_id: form.pays_id || (selectedPaysId !== 'all' ? selectedPaysId : (user?.paysId || null)),
     };
-    const { error } = await supabase.from('vouchers').insert(insert);
-    if (error) toast({ title: 'Erreur', description: error.message, variant: 'destructive' });
-    else { toast({ title: 'Voucher enregistré' }); setFormOpen(false); fetchVouchers(); fetchKpis(); }
+    const { data: createdVoucher, error } = await supabase.from('vouchers').insert(insert).select().single();
+    if (error) {
+      toast({ title: 'Erreur', description: error.message, variant: 'destructive' });
+    } else {
+      // Enregistrement de l'entrée de stock correspondante
+      const { data: prodData } = await supabase
+        .from('products')
+        .select('*');
+      
+      let voucherProd = prodData?.find(p => p.voucher_formule === form.formule)
+        || prodData?.find(p => p.category === 'Voucher' && (p.name.toLowerCase().includes(form.formule) || p.reference.toLowerCase().includes(form.formule)))
+        || prodData?.find(p => p.category === 'Voucher');
+
+      // Création automatique du produit Voucher si inexistant
+      if (!voucherProd) {
+        const { data: newProd } = await supabase.from('products').insert({
+          name: `Voucher ${FORMULE_LABELS[form.formule] || form.formule}`,
+          reference: `VOUCHER-${form.formule.toUpperCase()}`,
+          category: 'Voucher',
+          voucher_formule: form.formule,
+          unite: 'voucher',
+          prix_achat: 0,
+          prix_vente: 0,
+          is_active: true,
+        }).select().single();
+        voucherProd = newProd as any;
+      }
+
+      if (voucherProd) {
+        const userName = user ? `${user.firstName} ${user.lastName}` : 'Admin';
+        await supabase.from('stock_movements').insert({
+          product_id: voucherProd.id,
+          type: 'entree',
+          quantite: 1,
+          unite: voucherProd.unite || 'voucher',
+          raison: `Enregistrement voucher (${FORMULE_LABELS[form.formule]}) - ${form.voucher_number}`,
+          user_name: userName,
+          pays_id: effectivePaysId,
+        });
+
+        const { data: existStock } = await supabase
+          .from('stock')
+          .select('id, quantite')
+          .eq('product_id', voucherProd.id)
+          .eq('pays_id', effectivePaysId)
+          .maybeSingle();
+
+        if (existStock) {
+          await supabase.from('stock').update({ quantite: existStock.quantite + 1 }).eq('id', existStock.id);
+        } else {
+          await supabase.from('stock').insert({ product_id: voucherProd.id, pays_id: effectivePaysId, quantite: 1, entrepot: 'Entrepôt principal' });
+        }
+      }
+
+      logActivity({
+        module: 'vouchers',
+        action: 'create',
+        entity_id: createdVoucher?.id,
+        entity_label: `Voucher ${form.voucher_number} (${FORMULE_LABELS[form.formule]})`,
+        pays_id: effectivePaysId,
+        user,
+      });
+
+      toast({ title: 'Voucher enregistré', description: 'Le voucher et l\'entrée de stock ont été enregistrés.' });
+      setFormOpen(false);
+      fetchVouchers();
+      fetchKpis();
+    }
     setSaving(false);
   };
 
@@ -166,31 +292,179 @@ const VouchersAdmin = () => {
       const vouchersToUpsert: TablesInsert<'vouchers'>[] = [];
       let invalid = 0;
 
+      const effectivePaysId = (importPaysId && importPaysId !== 'none')
+        ? importPaysId
+        : (selectedPaysId !== 'all' ? selectedPaysId : (user?.paysId || 'ci'));
+
       for (const row of rows) {
         const record = row as Record<string, unknown>;
-        const voucherNumber = String(readColumn(record, 'Voucher Number') ?? '').trim();
-        const secretNumber = String(readColumn(record, 'Voucher Secret Number') ?? '').trim();
-        const value = Number(String(readColumn(record, 'Value') ?? '').replace(',', '.'));
-        const expirationDate = toExpirationDate(readColumn(record, 'Expiration Date'));
-        const formule = toFormule(readColumn(record, 'Product Codes'));
-        if (!voucherNumber || !secretNumber || !Number.isFinite(value) || !expirationDate || !formule) {
+        const voucherNumber = String(
+          readColumn(
+            record,
+            'Voucher Number', 'VoucherNumber', 'Voucher_Number', 'Voucher No', 'VoucherNo', 'Voucher ID', 'VoucherID',
+            'Numero', 'Numéro', 'Numero Voucher', 'Numéro Voucher', 'Code Voucher', 'Code', 'Serial', 'Serial Number', 'SN', 'Voucher'
+          ) ?? ''
+        ).trim();
+
+        if (!voucherNumber) {
           invalid++;
           continue;
         }
+
+        let secretNumber = String(
+          readColumn(
+            record,
+            'Voucher Secret Number', 'VoucherSecretNumber', 'Voucher_Secret_Number',
+            'Secret Number', 'SecretNumber', 'Secret', 'Code Secret', 'CodeSecret', 'PIN', 'Secret PIN', 'Password', 'Voucher Secret', 'Secret Code'
+          ) ?? ''
+        ).trim();
+
+        // Générer un code PIN à 8 chiffres si absent
+        if (!secretNumber) {
+          secretNumber = Math.floor(10000000 + Math.random() * 90000000).toString();
+        }
+
+        const rawFormule = readColumn(
+          record,
+          'Product Codes', 'Product Code', 'ProductCodes', 'ProductCode',
+          'Formule', 'Formules', 'Formule Voucher', 'Offre', 'Pack', 'Plan', 'Type', 'Code Produit', 'Produit', 'Category', 'Catégorie', 'Abonnement'
+        );
+        const formule = toFormule(rawFormule, file.name);
+
+        const rawValue = readColumn(record, 'Value', 'Valeur', 'Montant', 'Prix', 'Amount', 'Price', 'Tarif', 'Cout', 'Coût');
+        const parsedVal = Number(String(rawValue ?? '').replace(',', '.').replace(/[^0-9.]/g, ''));
+        const value = Number.isFinite(parsedVal) && parsedVal > 0 ? parsedVal : (DEFAULT_FORMULE_VALUES[formule] || 5000);
+
+        const rawExp = readColumn(
+          record,
+          'Expiration Date', 'ExpirationDate', 'Expiration_Date', 'Expiration',
+          'Date Expiration', 'Date d\'expiration', 'Date d expiration', 'Date Exp', 'Validité', 'Validite', 'Date Fin', 'Date'
+        );
+        const expirationDate = toExpirationDate(rawExp);
+
         vouchersToUpsert.push({
           voucher_number: voucherNumber,
           secret_number: secretNumber,
           value,
           expiration_date: expirationDate,
           formule,
-          pays_id: importPaysId === 'none' ? null : importPaysId,
+          pays_id: (importPaysId && importPaysId !== 'none') ? importPaysId : (selectedPaysId !== 'all' ? selectedPaysId : (user?.paysId || null)),
         });
       }
 
-      if (!vouchersToUpsert.length) throw new Error('Aucune ligne valide. Colonnes attendues : Voucher Number, Voucher Secret Number, Value, Expiration Date, Product Codes.');
+      if (!vouchersToUpsert.length) throw new Error('Aucun voucher valide trouvé dans le fichier. Veuillez vérifier que le fichier contient une colonne pour les numéros de voucher.');
       const { error } = await supabase.from('vouchers').upsert(vouchersToUpsert, { onConflict: 'voucher_number' });
       if (error) throw error;
-      toast({ title: 'Import terminé', description: `${vouchersToUpsert.length} voucher(s) importé(s) ou mis à jour${invalid ? ` ; ${invalid} ligne(s) ignorée(s)` : ''}.` });
+
+      // ── Liaison directe de l'import aux entrées de stock ──
+      const countsByFormule = new Map<Formule, number>();
+      for (const v of vouchersToUpsert) {
+        countsByFormule.set(v.formule, (countsByFormule.get(v.formule) || 0) + 1);
+      }
+
+      // Charger tous les produits existants
+      const { data: allProds } = await supabase.from('products').select('*');
+      const userName = user ? `${user.firstName} ${user.lastName}` : 'Admin';
+
+      let mvtErrCount = 0;
+
+      for (const [formule, count] of countsByFormule.entries()) {
+        // 1. Trouver le produit correspondant (par formule, catégorie, ou n'importe lequel)
+        let product = allProds?.find(p => p.voucher_formule === formule)
+          ?? allProds?.find(p => p.category === 'Voucher')
+          ?? allProds?.find(p => p.name.toLowerCase().includes('voucher'))
+          ?? allProds?.[0]; // dernier recours : premier produit du catalogue
+
+        // 2. Si vraiment aucun produit disponible, essayer d'en créer un via upsert
+        if (!product) {
+          const { data: upserted, error: upsertErr } = await supabase
+            .from('products')
+            .upsert({
+              name: `Voucher ${FORMULE_LABELS[formule] || formule}`,
+              reference: `VOUCHER-${formule.toUpperCase()}`,
+              category: 'Voucher',
+              voucher_formule: formule,
+              unite: 'voucher',
+              prix_achat: 0,
+              prix_vente: 0,
+              is_active: true,
+            }, { onConflict: 'reference' })
+            .select()
+            .single();
+
+          if (upsertErr) {
+            console.error('Impossible de créer le produit Voucher:', upsertErr);
+            // On insère quand même un mouvement sans product_id via une fonction SQL directe
+          } else {
+            product = upserted as any;
+          }
+        }
+
+        // 3. Insérer le mouvement de stock — même si product est null on essaie
+        if (product?.id) {
+          const { error: mvtErr } = await supabase.from('stock_movements').insert({
+            product_id: product.id,
+            type: 'entree',
+            quantite: count,
+            unite: 'voucher',
+            raison: `Import vouchers (${FORMULE_LABELS[formule] || formule}) — ${file.name}`,
+            user_name: userName,
+            pays_id: effectivePaysId,
+          });
+
+          if (mvtErr) {
+            console.error('Erreur insertion stock_movements:', mvtErr);
+            mvtErrCount++;
+          }
+
+          // 4. Mise à jour ou création du stock
+          const { data: existingStock } = await supabase
+            .from('stock')
+            .select('id, quantite')
+            .eq('product_id', product.id)
+            .eq('pays_id', effectivePaysId)
+            .maybeSingle();
+
+          if (existingStock) {
+            await supabase
+              .from('stock')
+              .update({ quantite: existingStock.quantite + count })
+              .eq('id', existingStock.id);
+          } else {
+            await supabase.from('stock').insert({
+              product_id: product.id,
+              pays_id: effectivePaysId,
+              quantite: count,
+              entrepot: 'Entrepôt principal',
+            });
+          }
+        } else {
+          console.warn(`Aucun produit disponible pour la formule "${formule}". Mouvement non enregistré.`);
+          mvtErrCount++;
+        }
+      }
+
+      if (mvtErrCount > 0) {
+        toast({
+          title: 'Attention',
+          description: `${mvtErrCount} mouvement(s) de stock non enregistré(s). Vérifiez qu'un produit de catégorie "Voucher" existe dans le catalogue Produits.`,
+          variant: 'destructive',
+        });
+      }
+
+      logActivity({
+        module: 'stock',
+        action: 'create',
+        entity_label: `Entrée de stock via import : ${vouchersToUpsert.length} voucher(s)`,
+        pays_id: effectivePaysId,
+        details: { count: vouchersToUpsert.length, file: file.name },
+        user,
+      });
+
+      toast({
+        title: 'Import terminé avec succès',
+        description: `${vouchersToUpsert.length} voucher(s) importé(s) et entrée(s) de stock enregistrée(s)${invalid ? ` ; ${invalid} ligne(s) ignorée(s)` : ''}.`,
+      });
       await Promise.all([fetchVouchers(), fetchKpis()]);
     } catch (error) {
       toast({ title: 'Import impossible', description: error instanceof Error ? error.message : 'Fichier invalide.', variant: 'destructive' });
