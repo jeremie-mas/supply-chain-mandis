@@ -57,6 +57,7 @@ const ShopsTracking = () => {
 
   const [boutiques, setBoutiques] = useState<BoutiqueData[]>([]);
   const [loading, setLoading] = useState(true);
+  const [rlsBlocked, setRlsBlocked] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'en_attente' | 'inactive'>('all');
   const [selectedBoutique, setSelectedBoutique] = useState<BoutiqueData | null>(null);
@@ -65,9 +66,10 @@ const ShopsTracking = () => {
 
   const fetchData = async () => {
     setLoading(true);
+    setRlsBlocked(false);
     try {
       // 1. Récupérer les utilisateurs ayant le rôle "boutique"
-      const { data: userRoles } = await supabase
+      const { data: userRoles, error: userRolesErr } = await supabase
         .from('user_roles')
         .select('user_id, role')
         .eq('role', 'boutique');
@@ -79,7 +81,7 @@ const ShopsTracking = () => {
       if (selectedPaysId !== 'all') {
         profilesQuery = profilesQuery.eq('pays_id', selectedPaysId);
       }
-      const { data: profiles } = await profilesQuery;
+      const { data: profiles, error: profilesErr } = await profilesQuery;
 
       const boutiqueProfiles = (profiles || []).filter(p => boutiqueUserIds.includes(p.user_id));
 
@@ -92,7 +94,7 @@ const ShopsTracking = () => {
       if (selectedPaysId !== 'all') {
         ordersQuery = ordersQuery.eq('pays_id', selectedPaysId);
       }
-      const { data: allOrders } = await ordersQuery;
+      const { data: allOrders, error: ordersErr } = await ordersQuery;
 
       // 4. Récupérer les abonnements réalisés par les boutiques
       let subsQuery = supabase
@@ -103,7 +105,13 @@ const ShopsTracking = () => {
       if (selectedPaysId !== 'all') {
         subsQuery = subsQuery.eq('pays_id', selectedPaysId);
       }
-      const { data: allSubs } = await subsQuery;
+      const { data: allSubs, error: subsErr } = await subsQuery;
+
+      // Détection des restrictions d'accès RLS Supabase
+      const isRlsError = (err: any) => err && (err.code === '42501' || err.message?.includes('permission') || err.message?.includes('policy'));
+      if (isRlsError(profilesErr) || isRlsError(ordersErr) || isRlsError(userRolesErr)) {
+        setRlsBlocked(true);
+      }
 
       // 5. Agrégation par boutique
       const boutiqueMap = new Map<string, BoutiqueData>();
@@ -142,7 +150,7 @@ const ShopsTracking = () => {
 
       // Associer les commandes aux boutiques
       for (const order of (allOrders || [])) {
-        const isBoutiqueOrder = order.client_type === 'boutique' || (order.created_by && boutiqueMap.has(order.created_by));
+        const isBoutiqueOrder = order.client_type === 'boutique' || order.created_by_role === 'boutique' || (order.created_by && boutiqueMap.has(order.created_by));
         if (!isBoutiqueOrder) continue;
 
         let bData: BoutiqueData | undefined;
@@ -225,6 +233,41 @@ const ShopsTracking = () => {
           bData = boutiqueMap.get(sub.created_by);
         } else if (sub.shop_name) {
           bData = Array.from(boutiqueMap.values()).find(b => b.name.toLowerCase() === sub.shop_name.toLowerCase());
+        }
+
+        if (!bData && (sub.shop_name || sub.kind === 'boutique')) {
+          const shopName = sub.shop_name || 'Boutique';
+          const key = `shop-${shopName}`;
+          if (!boutiqueMap.has(key)) {
+            boutiqueMap.set(key, {
+              id: key,
+              name: shopName,
+              manager_name: shopName,
+              email: '',
+              phone: '',
+              pays_id: sub.pays_id || 'ci',
+              locality_region: sub.locality_region || null,
+              locality_prefecture: sub.locality_prefecture || null,
+              locality_name: sub.locality_name || null,
+              created_at: sub.created_at,
+              total_orders: 0,
+              delivered_orders: 0,
+              pending_orders: 0,
+              total_revenue: 0,
+              paid_revenue: 0,
+              pending_revenue: 0,
+              cartons_decodeurs: 0,
+              kits_paraboles: 0,
+              vouchers_count: 0,
+              subscriptions_count: 0,
+              subscriptions_revenue: 0,
+              last_activity: null,
+              status: 'inactive',
+              orders: [],
+              subscriptions: [],
+            });
+          }
+          bData = boutiqueMap.get(key);
         }
 
         if (bData) {
@@ -433,10 +476,24 @@ const ShopsTracking = () => {
         <CardContent className="p-0 overflow-x-auto">
           {loading ? (
             <div className="text-center py-12 text-muted-foreground">Chargement des données boutiques...</div>
+          ) : rlsBlocked ? (
+            <div className="text-center py-12 text-muted-foreground">
+              <Store className="h-10 w-10 mx-auto mb-3 opacity-30 text-amber-500" />
+              <p className="font-medium text-foreground">Accès aux données boutiques restreint par la base de données</p>
+              <p className="text-sm mt-1 opacity-70">
+                Votre profil nécessite les autorisations de lecture sur les profils et commandes dans Supabase.<br />
+                Veuillez exécuter le script SQL de mise à jour des autorisations dans votre tableau de bord Supabase.
+              </p>
+            </div>
           ) : filteredBoutiques.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground">
               <Store className="h-12 w-12 mx-auto mb-3 opacity-30" />
-              <p>Aucune boutique trouvée.</p>
+              <p className="font-medium">Aucune boutique trouvée.</p>
+              <p className="text-xs text-muted-foreground mt-1">
+                {selectedPaysId !== 'all'
+                  ? `Aucune boutique enregistrée ou active pour ${getPaysName(selectedPaysId)}. Vous pouvez basculer sur « Tous les pays ».`
+                  : 'Aucun utilisateur avec le rôle boutique ou commande de type boutique pour le moment.'}
+              </p>
             </div>
           ) : (
             <Table>
@@ -452,15 +509,15 @@ const ShopsTracking = () => {
                   {v('subscriptions_count') && <TableHead className="text-right">Abonnements</TableHead>}
                   {v('payment_balance') && <TableHead className="text-right">Encours Restant</TableHead>}
                   {v('status') && <TableHead>Statut</TableHead>}
-                  <TableHead className="w-[50px]"></TableHead>
+                  {v('btn_details') && <TableHead className="w-[50px]"></TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {filteredBoutiques.map(b => (
                   <TableRow
                     key={b.id}
-                    className="cursor-pointer hover:bg-muted/50 transition-colors"
-                    onClick={() => setSelectedBoutique(b)}
+                    className={v('btn_details') ? "cursor-pointer hover:bg-muted/50 transition-colors" : ""}
+                    onClick={() => { if (v('btn_details')) setSelectedBoutique(b); }}
                   >
                     {v('shop_name') && (
                       <TableCell className="font-semibold text-foreground">
@@ -531,9 +588,11 @@ const ShopsTracking = () => {
                         )}
                       </TableCell>
                     )}
-                    <TableCell>
-                      <ChevronRight className="h-4 w-4 text-muted-foreground" />
-                    </TableCell>
+                    {v('btn_details') && (
+                      <TableCell>
+                        <ChevronRight className="h-4 w-4 text-muted-foreground" />
+                      </TableCell>
+                    )}
                   </TableRow>
                 ))}
               </TableBody>

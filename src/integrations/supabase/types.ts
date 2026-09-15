@@ -998,6 +998,7 @@ export type Database = {
         | "responsable_ventes"
         | "comptable"
         | "responsable_logistique"
+        | "audit_controle"
         | "vendeur"
         | "client_grossiste"
         | "client_direct"

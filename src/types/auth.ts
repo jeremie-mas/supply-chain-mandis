@@ -7,6 +7,7 @@ export type UserRole =
   | 'responsable_ventes'
   | 'comptable'
   | 'responsable_logistique'
+  | 'audit_controle'
   | 'vendeur'
   | 'point_de_vente'
   | 'commercial_terrain'
@@ -96,6 +97,12 @@ export const ROLES_CONFIG: Record<UserRole, RoleConfig> = {
     description: 'Gestion des stocks et livraisons',
     color: 'bg-cyan-500',
     permissions: ['stock', 'delivery', 'inventory']
+  },
+  audit_controle: {
+    label: 'Audit et Contrôle',
+    description: 'Contrôle interne, audit des opérations, conformité et traçabilité',
+    color: 'bg-slate-700',
+    permissions: ['dashboard', 'orders', 'inventory', 'payments', 'deliveries', 'subscriptions', 'shops', 'reports', 'activity', 'documents']
   },
   vendeur: {
     label: 'Vendeur / Boutique',

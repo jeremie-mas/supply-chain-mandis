@@ -13,6 +13,8 @@ import { exportCSV } from '@/lib/export-utils';
 import { toast } from '@/hooks/use-toast';
 import { useAuth } from '@/contexts/AuthContext';
 import { PAYS_LIST, ROLES_CONFIG, UserRole } from '@/types/auth';
+import { isGlobalRole } from '@/lib/roles';
+import { useViewSettings } from '@/hooks/useModuleAccess';
 
 interface ActivityLog {
   id: string;
@@ -51,12 +53,15 @@ const PAGE_SIZE = 50;
 
 const Activity = () => {
   const { user } = useAuth();
+  const { isColumnVisible: v } = useViewSettings('activity');
   const [logs, setLogs] = useState<ActivityLog[]>([]);
   const [loading, setLoading] = useState(true);
+  const [rlsBlocked, setRlsBlocked] = useState(false);
   const [search, setSearch] = useState('');
   const [moduleFilter, setModuleFilter] = useState('all');
   const [actionFilter, setActionFilter] = useState('all');
-  const [paysFilter, setPaysFilter] = useState('all');
+  // Auto-initialiser le filtre pays selon le pays de l'utilisateur
+  const [paysFilter, setPaysFilter] = useState(() => user?.paysId || 'all');
   const [userFilter, setUserFilter] = useState('all');
   const [page, setPage] = useState(0);
   const [totalCount, setTotalCount] = useState(0);
@@ -71,6 +76,7 @@ const Activity = () => {
     if (moduleFilter !== 'all') q = q.eq('module', moduleFilter);
     if (actionFilter !== 'all') q = q.eq('action', actionFilter);
     if (paysFilter !== 'all') q = q.eq('pays_id', paysFilter);
+    else if (user?.paysId && !isGlobalRole(user?.role)) q = q.eq('pays_id', user.paysId);
     if (userFilter !== 'all') q = q.eq('user_id', userFilter);
     if (search) {
       const esc = search.replace(/[%,]/g, ' ').trim();
@@ -81,13 +87,21 @@ const Activity = () => {
       q = q.range(from, from + PAGE_SIZE - 1);
     }
     return q;
-  }, [moduleFilter, actionFilter, paysFilter, userFilter, search, page]);
+  }, [moduleFilter, actionFilter, paysFilter, userFilter, search, page, user?.paysId, user?.role]);
 
   const fetchLogs = useCallback(async () => {
     setLoading(true);
+    setRlsBlocked(false);
     const { data, error, count } = await buildQuery(true);
     if (error) {
-      toast({ title: 'Erreur de chargement', description: error.message, variant: 'destructive' });
+      // Si RLS bloque (code 42501 ou PGRST116), afficher un message explicite plutôt qu'un toast d'erreur
+      if (error.code === '42501' || error.message?.includes('permission') || error.message?.includes('policy')) {
+        setRlsBlocked(true);
+        setLogs([]);
+        setTotalCount(0);
+      } else {
+        toast({ title: 'Erreur de chargement', description: error.message, variant: 'destructive' });
+      }
     } else {
       setLogs((data || []) as ActivityLog[]);
       setTotalCount(count || 0);
@@ -184,9 +198,11 @@ const Activity = () => {
           <Button variant="outline" size="sm" onClick={fetchLogs} disabled={loading}>
             <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-spin' : ''}`} /> Actualiser
           </Button>
-          <Button variant="outline" size="sm" onClick={handleExport}>
-            <Download className="h-4 w-4 mr-2" /> Exporter CSV
-          </Button>
+          {v('btn_export_csv') && (
+            <Button variant="outline" size="sm" onClick={handleExport}>
+              <Download className="h-4 w-4 mr-2" /> Exporter CSV
+            </Button>
+          )}
         </div>
       </div>
 
@@ -240,13 +256,19 @@ const Activity = () => {
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-base flex items-center justify-between">
-            <span>{totalCount} activité{totalCount !== 1 ? 's' : ''}</span>
+            {v('kpi_total_activites') ? <span>{totalCount} activité{totalCount !== 1 ? 's' : ''}</span> : <span />}
             <span className="text-xs text-muted-foreground font-normal">Mises à jour en temps réel</span>
           </CardTitle>
         </CardHeader>
         <CardContent className="p-0">
           {loading ? (
             <div className="text-center py-12 text-muted-foreground">Chargement…</div>
+          ) : rlsBlocked ? (
+            <div className="text-center py-12 text-muted-foreground">
+              <History className="h-10 w-10 mx-auto mb-3 opacity-30" />
+              <p className="font-medium">Accès à l'historique non disponible</p>
+              <p className="text-sm mt-1 opacity-70">Votre profil n'a pas accès à la table d'audit système.<br />Contactez un administrateur pour activer cet accès.</p>
+            </div>
           ) : paginated.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground">
               <History className="h-10 w-10 mx-auto mb-3 opacity-30" />
@@ -268,15 +290,15 @@ const Activity = () => {
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <Badge variant={acfg.variant} className="text-[10px]">{acfg.label}</Badge>
-                          <Badge variant="outline" className="text-[10px]">{mcfg.label}</Badge>
+                          {v('col_action') && <Badge variant={acfg.variant} className="text-[10px]">{acfg.label}</Badge>}
+                          {v('col_module') && <Badge variant="outline" className="text-[10px]">{mcfg.label}</Badge>}
                           {paysName && <Badge variant="outline" className="text-[10px]">{paysName}</Badge>}
                         </div>
                         <p className="text-sm text-foreground mt-1">{l.entity_label || '—'}</p>
                         <p className="text-xs text-muted-foreground mt-0.5">
-                          <span className="font-medium">{l.user_name || 'Système'}</span>
-                          {roleLabel && <span className="opacity-70"> • {roleLabel}</span>}
-                          <span className="opacity-70"> • {format(new Date(l.created_at), "d MMM yyyy 'à' HH:mm:ss", { locale: fr })}</span>
+                          {v('col_utilisateur') && <span className="font-medium">{l.user_name || 'Système'}</span>}
+                          {v('col_role') && roleLabel && <span className="opacity-70"> • {roleLabel}</span>}
+                          {v('col_date') && <span className="opacity-70"> • {format(new Date(l.created_at), "d MMM yyyy 'à' HH:mm:ss", { locale: fr })}</span>}
                         </p>
                       </div>
                     </div>

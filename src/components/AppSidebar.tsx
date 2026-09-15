@@ -168,12 +168,19 @@ export function AppSidebar() {
             <SidebarMenu>
               {filteredMenuItems.map((item) => {
                 const unread = unreadForItem(item).length;
+                const itemTitle = item.moduleKey === 'deliveries'
+                  ? user?.role === 'responsable_ventes'
+                    ? 'Livraisons Vouchers'
+                    : user?.role === 'responsable_logistique'
+                      ? 'Livraisons Matériel'
+                      : item.title
+                  : item.title;
                 return (
                 <SidebarMenuItem key={item.title}>
                   <SidebarMenuButton
                     asChild
                     isActive={location.pathname === item.url}
-                    tooltip={collapsed ? item.title : undefined}
+                    tooltip={collapsed ? itemTitle : undefined}
                   >
                     <NavLink
                       to={item.url}
@@ -183,7 +190,7 @@ export function AppSidebar() {
                       activeClassName={isNWRole ? "bg-[#1D44E8] text-white font-medium hover:bg-[#1D44E8] hover:text-white" : "bg-[#F07800] text-white font-medium hover:bg-[#F07800] hover:text-white"}
                     >
                       <item.icon className="h-5 w-5 flex-shrink-0" />
-                      {!collapsed && <span className="flex-1">{item.title}</span>}
+                      {!collapsed && <span className="flex-1">{itemTitle}</span>}
                       {unread > 0 && (
                         collapsed ? (
                           <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-destructive" />

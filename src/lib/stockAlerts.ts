@@ -1,19 +1,33 @@
 /**
  * Seuils d'alerte de stock — source unique.
  *
- * Cartons (décodeurs et produits comptés en cartons) :
- *   - Vigilance : <= 150 cartons
- *   - Alerte    : <= 100 cartons
- *   - Urgence   : <=  50 cartons
- * Vouchers :
- *   - Alerte    : <= 1000 unités
- * Quantité nulle = Rupture.
+ * Priorité :
+ *   1. Seuil personnalisé (seuilMin) défini sur la ligne de stock → utilisé en priorité
+ *      pour TOUS les types de produits (Décodeur, Kit Parabole, Voucher, autres).
+ *   2. Si aucun seuil personnalisé, seuils par défaut selon la catégorie :
+ *      - Décodeur     : Vigilance ≤ 150 cartons / Alerte ≤ 100 / Urgence ≤ 50
+ *      - Kit Parabole : Vigilance ≤  50 unités   / Alerte ≤  20 / Urgence ≤ 10
+ *      - Voucher      : Alerte ≤ 1 000 unités (pas de vigilance/urgence distincte)
+ *      - Autres       : Vigilance ≤  50 unités   / Alerte ≤  20 / Urgence ≤ 10
+ *   Quantité nulle = Rupture (quel que soit le type).
  */
 
 export type StockAlertLevel = 'ok' | 'vigilance' | 'alerte' | 'urgence' | 'rupture';
 
-export const CARTON_THRESHOLDS = { vigilance: 150, alerte: 100, urgence: 50 } as const;
+/** Seuils par défaut pour les décodeurs (unité = carton). */
+export const DECODEUR_THRESHOLDS = { vigilance: 150, alerte: 100, urgence: 50 } as const;
+
+/** Seuils par défaut pour les kits parabole (unité = kit). */
+export const KIT_PARABOLE_THRESHOLDS = { vigilance: 50, alerte: 20, urgence: 10 } as const;
+
+/** Seuils par défaut pour tout autre produit physique. */
+export const DEFAULT_THRESHOLDS = { vigilance: 50, alerte: 20, urgence: 10 } as const;
+
+/** Seuil d'alerte par défaut pour les vouchers. */
 export const VOUCHER_ALERT_THRESHOLD = 1000;
+
+/** @deprecated Alias conservé pour compatibilité — préférer DECODEUR_THRESHOLDS. */
+export const CARTON_THRESHOLDS = DECODEUR_THRESHOLDS;
 
 export interface StockAlertInfo {
   level: StockAlertLevel;
@@ -32,6 +46,16 @@ export function isVoucherProduct(category?: string | null, voucherFormule?: stri
   return !!category && /voucher/i.test(category);
 }
 
+/** Le produit est-il un décodeur ? */
+export function isDecodeurProduct(category?: string | null): boolean {
+  return !!category && /d[eé]codeur/i.test(category);
+}
+
+/** Le produit est-il un kit parabole ? */
+export function isKitParaboleProduct(category?: string | null): boolean {
+  return !!category && /kit\s*parabole/i.test(category);
+}
+
 const INFO: Record<StockAlertLevel, Omit<StockAlertInfo, 'isAlert'>> = {
   ok:        { level: 'ok',        label: 'OK',        variant: 'default',     className: 'bg-emerald-500 text-white' },
   vigilance: { level: 'vigilance', label: 'Vigilance', variant: 'secondary',   className: 'bg-yellow-500 text-black' },
@@ -41,8 +65,13 @@ const INFO: Record<StockAlertLevel, Omit<StockAlertInfo, 'isAlert'>> = {
 };
 
 /**
- * Calcule le niveau d'alerte d'un produit en fonction de sa quantité et
- * soit de son seuil personnalisé (seuilMin), soit des seuils par défaut.
+ * Calcule le niveau d'alerte d'un produit en fonction de sa quantité.
+ *
+ * Ordre de priorité :
+ *   1. Rupture si quantité ≤ 0
+ *   2. Seuil personnalisé (seuilMin > 0) — valable pour TOUS les types de produits
+ *   3. Seuil par défaut Voucher (≤ 1 000 → alerte)
+ *   4. Seuils par défaut selon catégorie (Décodeur / Kit Parabole / autres)
  */
 export function getStockAlert(
   quantite: number,
@@ -54,8 +83,9 @@ export function getStockAlert(
 
   if (quantite <= 0) {
     level = 'rupture';
+
   } else if (typeof seuilMin === 'number' && seuilMin > 0) {
-    // Seuil personnalisé défini sur la ligne de stock
+    // ── Seuil personnalisé défini sur la ligne de stock (tous types de produits) ──
     if (quantite <= Math.max(1, Math.floor(seuilMin * 0.33))) {
       level = 'urgence';
     } else if (quantite <= seuilMin) {
@@ -65,16 +95,28 @@ export function getStockAlert(
     } else {
       level = 'ok';
     }
+
   } else if (isVoucherProduct(category, voucherFormule)) {
+    // ── Vouchers : seuil par défaut global ──
     level = quantite <= VOUCHER_ALERT_THRESHOLD ? 'alerte' : 'ok';
-  } else if (quantite <= CARTON_THRESHOLDS.urgence) {
-    level = 'urgence';
-  } else if (quantite <= CARTON_THRESHOLDS.alerte) {
-    level = 'alerte';
-  } else if (quantite <= CARTON_THRESHOLDS.vigilance) {
-    level = 'vigilance';
+
   } else {
-    level = 'ok';
+    // ── Produits physiques : seuils par défaut selon catégorie ──
+    const thresholds = isDecodeurProduct(category)
+      ? DECODEUR_THRESHOLDS
+      : isKitParaboleProduct(category)
+        ? KIT_PARABOLE_THRESHOLDS
+        : DEFAULT_THRESHOLDS;
+
+    if (quantite <= thresholds.urgence) {
+      level = 'urgence';
+    } else if (quantite <= thresholds.alerte) {
+      level = 'alerte';
+    } else if (quantite <= thresholds.vigilance) {
+      level = 'vigilance';
+    } else {
+      level = 'ok';
+    }
   }
 
   return { ...INFO[level], isAlert: level !== 'ok' };

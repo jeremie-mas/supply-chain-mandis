@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { PAYS_LIST } from '@/types/auth';
+import { isGlobalRole } from '@/lib/roles';
+import { useViewSettings } from '@/hooks/useModuleAccess';
 import { supabase } from '@/integrations/supabase/client';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -25,18 +27,25 @@ const labelStatus = (value: string | null) => (value || 'en_attente').replaceAll
 const labelPayment = (value: string | null) => value === 'paye' ? 'Payé' : value === 'refuse' ? 'Refusé' : value === 'rembourse' ? 'Remboursé' : 'En attente';
 
 const Reports = () => {
-  const { selectedPaysId } = useAuth();
-  const [paysFilter, setPaysFilter] = useState(selectedPaysId);
+  const { selectedPaysId, user } = useAuth();
+  const { isColumnVisible: v } = useViewSettings('reports');
+  // Pour les rôles non-globaux avec un pays assigné, initialiser le filtre sur leur pays
+  const initialPays = (!isGlobalRole(user?.role) && user?.paysId) ? user.paysId : selectedPaysId;
+  const [paysFilter, setPaysFilter] = useState(initialPays);
   const [orders, setOrders] = useState<ReportOrder[]>([]);
   const [payments, setPayments] = useState<ReportPayment[]>([]);
   const [stock, setStock] = useState<ReportStock[]>([]);
 
   useEffect(() => {
     const loadReports = async () => {
-      const [ordersResult, stockResult] = await Promise.all([
-        supabase.from('orders').select('id, order_number, client, total, status, payment_status, payment_method, payment_submitted_at, created_at, pays_id').order('created_at', { ascending: false }),
-        supabase.from('stock').select('quantite, seuil_min, entrepot, pays_id, products(reference, name, category)'),
-      ]);
+      let ordersQuery = supabase.from('orders').select('id, order_number, client, total, status, payment_status, payment_method, payment_submitted_at, created_at, pays_id').order('created_at', { ascending: false });
+      let stockQuery = supabase.from('stock').select('quantite, seuil_min, entrepot, pays_id, products(reference, name, category)');
+      // Filtrer automatiquement par pays si l'utilisateur est un rôle pays et n'a pas accès global
+      if (!isGlobalRole(user?.role) && user?.paysId) {
+        ordersQuery = ordersQuery.eq('pays_id', user.paysId);
+        stockQuery = stockQuery.eq('pays_id', user.paysId);
+      }
+      const [ordersResult, stockResult] = await Promise.all([ordersQuery, stockQuery]);
       const reportOrders = (ordersResult.data || []).map(o => ({
         id: o.order_number,
         client: o.client,
@@ -68,7 +77,7 @@ const Reports = () => {
       }));
     };
     loadReports();
-  }, []);
+  }, [user?.role, user?.paysId]);
 
   const filterByPays = <T extends { paysId: string }>(data: T[]) =>
     paysFilter === 'all' ? data : data.filter(d => d.paysId === paysFilter);
@@ -226,10 +235,10 @@ const Reports = () => {
 
       <Tabs defaultValue="payments" className="space-y-4">
         <TabsList>
-          <TabsTrigger value="payments"><Wallet className="mr-1.5 h-4 w-4" />Bordereaux</TabsTrigger>
-          <TabsTrigger value="stock"><Package className="mr-1.5 h-4 w-4" />Stocks</TabsTrigger>
-          <TabsTrigger value="orders"><ShoppingCart className="mr-1.5 h-4 w-4" />Commandes</TabsTrigger>
-          <TabsTrigger value="consolidated"><Globe className="mr-1.5 h-4 w-4" />Consolidé</TabsTrigger>
+          {v('tab_paiements') && <TabsTrigger value="payments"><Wallet className="mr-1.5 h-4 w-4" />Bordereaux</TabsTrigger>}
+          {v('tab_stocks') && <TabsTrigger value="stock"><Package className="mr-1.5 h-4 w-4" />Stocks</TabsTrigger>}
+          {v('tab_commandes') && <TabsTrigger value="orders"><ShoppingCart className="mr-1.5 h-4 w-4" />Commandes</TabsTrigger>}
+          {v('tab_consolidation') && <TabsTrigger value="consolidated"><Globe className="mr-1.5 h-4 w-4" />Consolidé</TabsTrigger>}
         </TabsList>
 
         {/* ─── Bordereaux Paiements ─── */}
@@ -241,8 +250,12 @@ const Reports = () => {
                 <CardDescription>Liste des paiements — {paysLabel}</CardDescription>
               </div>
               <div className="flex gap-2">
-                <Button variant="outline" size="sm" onClick={() => handleExportPayments('csv')}><Download className="mr-1.5 h-4 w-4" />CSV</Button>
-                <Button size="sm" onClick={() => handleExportPayments('pdf')}><Download className="mr-1.5 h-4 w-4" />PDF</Button>
+                {v('btn_export_csv') && (
+                  <Button variant="outline" size="sm" onClick={() => handleExportPayments('csv')}><Download className="mr-1.5 h-4 w-4" />CSV</Button>
+                )}
+                {v('btn_export_pdf') && (
+                  <Button size="sm" onClick={() => handleExportPayments('pdf')}><Download className="mr-1.5 h-4 w-4" />PDF</Button>
+                )}
               </div>
             </CardHeader>
             <CardContent>
@@ -291,8 +304,8 @@ const Reports = () => {
                 <CardDescription>Inventaire et alertes — {paysLabel}</CardDescription>
               </div>
               <div className="flex gap-2">
-                <Button variant="outline" size="sm" onClick={() => handleExportStock('csv')}><Download className="mr-1.5 h-4 w-4" />CSV</Button>
-                <Button size="sm" onClick={() => handleExportStock('pdf')}><Download className="mr-1.5 h-4 w-4" />PDF</Button>
+                {v('btn_export_csv') && <Button variant="outline" size="sm" onClick={() => handleExportStock('csv')}><Download className="mr-1.5 h-4 w-4" />CSV</Button>}
+                {v('btn_export_pdf') && <Button size="sm" onClick={() => handleExportStock('pdf')}><Download className="mr-1.5 h-4 w-4" />PDF</Button>}
               </div>
             </CardHeader>
             <CardContent>
@@ -343,8 +356,8 @@ const Reports = () => {
                 <CardDescription>Suivi des commandes — {paysLabel}</CardDescription>
               </div>
               <div className="flex gap-2">
-                <Button variant="outline" size="sm" onClick={() => handleExportOrders('csv')}><Download className="mr-1.5 h-4 w-4" />CSV</Button>
-                <Button size="sm" onClick={() => handleExportOrders('pdf')}><Download className="mr-1.5 h-4 w-4" />PDF</Button>
+                {v('btn_export_csv') && <Button variant="outline" size="sm" onClick={() => handleExportOrders('csv')}><Download className="mr-1.5 h-4 w-4" />CSV</Button>}
+                {v('btn_export_pdf') && <Button size="sm" onClick={() => handleExportOrders('pdf')}><Download className="mr-1.5 h-4 w-4" />PDF</Button>}
               </div>
             </CardHeader>
             <CardContent>
@@ -392,8 +405,8 @@ const Reports = () => {
                 <CardDescription>Vue d'ensemble multi-pays</CardDescription>
               </div>
               <div className="flex gap-2">
-                <Button variant="outline" size="sm" onClick={() => handleExportConsolidated('csv')}><Download className="mr-1.5 h-4 w-4" />CSV</Button>
-                <Button size="sm" onClick={() => handleExportConsolidated('pdf')}><Download className="mr-1.5 h-4 w-4" />PDF</Button>
+                {v('btn_export_csv') && <Button variant="outline" size="sm" onClick={() => handleExportConsolidated('csv')}><Download className="mr-1.5 h-4 w-4" />CSV</Button>}
+                {v('btn_export_pdf') && <Button size="sm" onClick={() => handleExportConsolidated('pdf')}><Download className="mr-1.5 h-4 w-4" />PDF</Button>}
               </div>
             </CardHeader>
             <CardContent>

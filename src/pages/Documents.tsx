@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Label } from '@/components/ui/label';
 import { FileText, Search, Upload, Download, Trash2, File, Image, FileSpreadsheet, Loader2 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+import { useViewSettings } from '@/hooks/useModuleAccess';
 
 interface DocumentRow {
   id: string;
@@ -50,6 +51,7 @@ const getFileIcon = (mimeType: string | null) => {
 
 const Documents = () => {
   const { selectedPaysId, user } = useAuth();
+  const { isColumnVisible: v } = useViewSettings('documents');
   const { toast } = useToast();
   const [documents, setDocuments] = useState<DocumentRow[]>([]);
   const [loading, setLoading] = useState(true);
@@ -155,7 +157,7 @@ const Documents = () => {
           <h1 className="text-2xl font-bold text-foreground">Documents</h1>
           <p className="text-muted-foreground">Gestion des fichiers et documents</p>
         </div>
-        {canUpload && (
+        {canUpload && v('btn_upload') && (
           <Dialog open={uploadOpen} onOpenChange={setUploadOpen}>
             <DialogTrigger asChild>
               <Button className="gradient-primary"><Upload className="mr-2 h-4 w-4" /> Ajouter un document</Button>
@@ -249,12 +251,12 @@ const Documents = () => {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Document</TableHead>
-                  <TableHead>Catégorie</TableHead>
-                  <TableHead>Pays</TableHead>
-                  <TableHead>Taille</TableHead>
-                  <TableHead>Ajouté par</TableHead>
-                  <TableHead>Date</TableHead>
+                  {v('doc_name') && <TableHead>Document</TableHead>}
+                  {v('doc_category') && <TableHead>Catégorie</TableHead>}
+                  {v('doc_pays') && <TableHead>Pays</TableHead>}
+                  {v('doc_size') && <TableHead>Taille</TableHead>}
+                  {v('doc_author') && <TableHead>Ajouté par</TableHead>}
+                  {v('doc_date') && <TableHead>Date</TableHead>}
                   <TableHead className="text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
@@ -264,26 +266,32 @@ const Documents = () => {
                   const catLabel = CATEGORIES.find(c => c.value === doc.category)?.label || doc.category;
                   return (
                     <TableRow key={doc.id}>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <Icon className="h-4 w-4 text-muted-foreground" />
-                          <span className="font-medium">{doc.name}</span>
-                        </div>
-                      </TableCell>
-                      <TableCell><Badge variant="outline">{catLabel}</Badge></TableCell>
-                      <TableCell className="text-sm">{doc.pays_id ? PAYS_LIST.find(p => p.id === doc.pays_id)?.nom || doc.pays_id : '—'}</TableCell>
-                      <TableCell className="text-sm text-muted-foreground">{formatFileSize(doc.file_size)}</TableCell>
-                      <TableCell className="text-sm">{doc.uploaded_by_name || '—'}</TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
-                        {new Date(doc.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' })}
-                      </TableCell>
+                      {v('doc_name') && (
+                        <TableCell>
+                          <div className="flex items-center gap-2">
+                            <Icon className="h-4 w-4 text-muted-foreground" />
+                            <span className="font-medium">{doc.name}</span>
+                          </div>
+                        </TableCell>
+                      )}
+                      {v('doc_category') && <TableCell><Badge variant="outline">{catLabel}</Badge></TableCell>}
+                      {v('doc_pays') && <TableCell className="text-sm">{doc.pays_id ? PAYS_LIST.find(p => p.id === doc.pays_id)?.nom || doc.pays_id : '—'}</TableCell>}
+                      {v('doc_size') && <TableCell className="text-sm text-muted-foreground">{formatFileSize(doc.file_size)}</TableCell>}
+                      {v('doc_author') && <TableCell className="text-sm">{doc.uploaded_by_name || '—'}</TableCell>}
+                      {v('doc_date') && (
+                        <TableCell className="text-sm text-muted-foreground">
+                          {new Date(doc.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' })}
+                        </TableCell>
+                      )}
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-1">
-                          <Button variant="ghost" size="icon" onClick={() => handleDownload(doc)}>
-                            <Download className="h-4 w-4" />
-                          </Button>
-                          {isAdmin && (
-                            <Button variant="ghost" size="icon" onClick={() => handleDelete(doc)}>
+                          {v('btn_download') && (
+                            <Button variant="ghost" size="icon" onClick={() => handleDownload(doc)} title="Télécharger">
+                              <Download className="h-4 w-4" />
+                            </Button>
+                          )}
+                          {isAdmin && v('btn_delete') && (
+                            <Button variant="ghost" size="icon" onClick={() => handleDelete(doc)} title="Supprimer">
                               <Trash2 className="h-4 w-4 text-destructive" />
                             </Button>
                           )}

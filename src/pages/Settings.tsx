@@ -16,7 +16,8 @@ import {
 } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 import { useToast } from '@/hooks/use-toast';
-import { useRealtimeSettings } from '@/hooks/useRealtimeSync';
+import { useRealtimeSettings, broadcastSettingsChange } from '@/hooks/useRealtimeSync';
+import { DEFAULT_ROLE_MODULES } from '@/hooks/useModuleAccess';
 import UsersAdmin from './UsersAdmin';
 import Countries from './Countries';
 
@@ -60,17 +61,23 @@ const DECODER_ROLE_LABELS: Record<string, string> = {
 // Colonnes / KPI réellement contrôlables par module (alignées sur les clés
 // effectivement utilisées dans chaque page via isColumnVisible). Seuls les
 // modules qui consomment ces réglages figurent ici.
+// Colonnes, KPI et Boutons d'action contrôlables par module.
+// Préfixe 🔘 pour identifier immédiatement les boutons d'action configurables.
 const MODULE_COLUMNS: Record<string, { key: string; label: string }[]> = {
   dashboard: [
-    { key: 'total_commandes', label: 'KPI Commandes actives' },
-    { key: 'total_livraisons', label: 'KPI Total livraisons' },
-    { key: 'chiffre_affaires', label: "KPI Chiffre d'affaires" },
-    { key: 'stock_value', label: 'KPI Valeur du stock' },
+    { key: 'total_commandes', label: 'KPI & Graphiques Commandes' },
+    { key: 'total_livraisons', label: 'KPI & Graphique Livraisons' },
+    { key: 'chiffre_affaires', label: "KPI & Graphique Chiffre d'affaires" },
+    { key: 'stock_value', label: 'KPI & Graphique Valeur du stock' },
+    { key: 'total_produits', label: 'KPI Total produits' },
+    { key: 'alertes_stock', label: 'KPI Alertes stock' },
+    { key: 'paiements_en_attente', label: 'KPI Paiements en attente' },
   ],
   orders: [
     { key: 'order_number', label: 'N° Commande' },
     { key: 'client', label: 'Client' },
     { key: 'client_type', label: 'Type client' },
+    { key: 'categories', label: 'Catégories & Produits' },
     { key: 'total', label: 'Montant total' },
     { key: 'status', label: 'Statut' },
     { key: 'payment_status', label: 'Paiement' },
@@ -79,6 +86,11 @@ const MODULE_COLUMNS: Record<string, { key: string; label: string }[]> = {
     { key: 'kpi_en_cours', label: 'KPI En cours' },
     { key: 'kpi_livrees', label: 'KPI Livrées' },
     { key: 'kpi_ca', label: "KPI Chiffre d'affaires" },
+    { key: 'btn_nouvelle_commande', label: '🔘 Bouton Nouvelle commande' },
+    { key: 'btn_telecharger_bon', label: '🔘 Bouton Télécharger bon de commande' },
+    { key: 'btn_valider_do', label: '🔘 Bouton Valider (DO)' },
+    { key: 'btn_valider_ventes', label: '🔘 Bouton Valider (Ventes)' },
+    { key: 'btn_details', label: '🔘 Bouton Voir détails' },
   ],
   inventory: [
     { key: 'product_name', label: 'Produit' },
@@ -92,6 +104,8 @@ const MODULE_COLUMNS: Record<string, { key: string; label: string }[]> = {
     { key: 'kpi_kits', label: 'KPI Kits paraboles' },
     { key: 'kpi_vouchers', label: 'KPI Vouchers' },
     { key: 'kpi_alertes', label: 'KPI Alertes stock bas' },
+    { key: 'btn_nouveau_mouvement', label: '🔘 Bouton Nouveau mouvement' },
+    { key: 'btn_import', label: '🔘 Bouton Importer CSV/Excel' },
   ],
   products: [
     { key: 'name', label: 'Nom' },
@@ -105,9 +119,24 @@ const MODULE_COLUMNS: Record<string, { key: string; label: string }[]> = {
     { key: 'kpi_actifs', label: 'KPI Actifs' },
     { key: 'kpi_categories', label: 'KPI Catégories' },
     { key: 'kpi_marge_moy', label: 'KPI Marge moyenne' },
-    { key: 'btn_ajouter', label: '🔘 Bouton Ajouter' },
-    { key: 'btn_modifier', label: '🔘 Bouton Modifier' },
-    { key: 'btn_supprimer', label: '🔘 Bouton Supprimer' },
+    { key: 'btn_ajouter', label: '🔘 Bouton Ajouter produit' },
+    { key: 'btn_modifier', label: '🔘 Bouton Modifier produit' },
+    { key: 'btn_supprimer', label: '🔘 Bouton Supprimer produit' },
+  ],
+  deliveries: [
+    { key: 'order_number', label: 'N° Commande' },
+    { key: 'client', label: 'Client' },
+    { key: 'products', label: 'Catégorie & Produits' },
+    { key: 'locality', label: 'Localité' },
+    { key: 'total', label: 'Montant' },
+    { key: 'status', label: 'Statut' },
+    { key: 'pays_id', label: 'Pays' },
+    { key: 'date', label: 'Date' },
+    { key: 'kpi_en_cours', label: 'KPI En cours' },
+    { key: 'kpi_livrees', label: 'KPI Livrées' },
+    { key: 'kpi_conformes', label: 'KPI Conformes' },
+    { key: 'btn_confirmer', label: '🔘 Bouton Expédier commande' },
+    { key: 'btn_confirmer_reception', label: '🔘 Bouton Confirmer réception' },
   ],
   payments: [
     { key: 'numero', label: 'N° Paiement' },
@@ -123,20 +152,8 @@ const MODULE_COLUMNS: Record<string, { key: string; label: string }[]> = {
     { key: 'kpi_rejetes', label: 'KPI Rejetés' },
     { key: 'btn_telecharger_facture', label: '🔘 Bouton Télécharger facture' },
     { key: 'btn_valider', label: '🔘 Bouton Valider paiement' },
-  ],
-  deliveries: [
-    { key: 'order_number', label: 'N° Commande' },
-    { key: 'client', label: 'Client' },
-    { key: 'products', label: 'Catégorie & Produits' },
-    { key: 'locality', label: 'Localité' },
-    { key: 'total', label: 'Montant' },
-    { key: 'status', label: 'Statut' },
-    { key: 'pays_id', label: 'Pays' },
-    { key: 'date', label: 'Date' },
-    { key: 'kpi_en_cours', label: 'KPI En cours' },
-    { key: 'kpi_livrees', label: 'KPI Livrées' },
-    { key: 'kpi_conformes', label: 'KPI Conformes' },
-    { key: 'btn_confirmer', label: '🔘 Bouton Confirmer livraison' },
+    { key: 'btn_details', label: '🔘 Bouton Voir détails' },
+    { key: 'btn_soumettre_paiement', label: '🔘 Bouton Déclarer paiement' },
   ],
   subscriptions: [
     { key: 'client_name', label: 'Client' },
@@ -167,15 +184,47 @@ const MODULE_COLUMNS: Record<string, { key: string; label: string }[]> = {
     { key: 'payment_balance', label: 'Encours / Paiement' },
     { key: 'pays_id', label: 'Pays' },
     { key: 'status', label: 'Statut' },
+    { key: 'btn_details', label: '🔘 Bouton Détails boutique' },
+  ],
+  documents: [
+    { key: 'doc_name', label: 'Nom du fichier' },
+    { key: 'doc_category', label: 'Catégorie' },
+    { key: 'doc_size', label: 'Taille' },
+    { key: 'doc_author', label: 'Auteur' },
+    { key: 'doc_pays', label: 'Pays' },
+    { key: 'doc_date', label: "Date d'ajout" },
+    { key: 'btn_upload', label: '🔘 Bouton Ajouter un document' },
+    { key: 'btn_download', label: '🔘 Bouton Télécharger document' },
+    { key: 'btn_delete', label: '🔘 Bouton Supprimer document' },
+  ],
+  reports: [
+    { key: 'tab_commandes', label: 'Onglet Commandes' },
+    { key: 'tab_paiements', label: 'Onglet Paiements' },
+    { key: 'tab_stocks', label: 'Onglet Stocks' },
+    { key: 'tab_consolidation', label: 'Onglet Synthèse multi-pays' },
+    { key: 'btn_export_csv', label: '🔘 Bouton Exporter CSV' },
+    { key: 'btn_export_pdf', label: '🔘 Bouton Exporter PDF' },
+  ],
+  activity: [
+    { key: 'kpi_total_activites', label: "KPI Total d'activités" },
+    { key: 'col_utilisateur', label: 'Colonne Utilisateur' },
+    { key: 'col_role', label: 'Colonne Rôle' },
+    { key: 'col_action', label: 'Colonne Action' },
+    { key: 'col_module', label: 'Colonne Module' },
+    { key: 'col_date', label: 'Colonne Date & Heure' },
+    { key: 'btn_export_csv', label: '🔘 Bouton Exporter CSV' },
   ],
 };
 
 const EDITABLE_ROLES: UserRole[] = [
+  'manager_general',
+  'directeur_operations',
   'responsable_regional',
   'responsable_operations_pays',
   'responsable_ventes',
   'comptable',
   'responsable_logistique',
+  'audit_controle',
   'vendeur',
   'point_de_vente',
   'commercial_terrain',
@@ -195,6 +244,8 @@ const Settings = () => {
   const [moduleAccess, setModuleAccess] = useState<ModuleAccessRow[]>([]);
   const [viewSettings, setViewSettings] = useState<ViewSettingRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [moduleMode, setModuleMode] = useState<'role' | 'user'>('role');
+  const [selectedModuleUserId, setSelectedModuleUserId] = useState<string>('');
   const [activeRole, setActiveRole] = useState<UserRole>('responsable_operations_pays');
   const [selectedRole, setSelectedRole] = useState<UserRole>('responsable_operations_pays');
   const [viewMode, setViewMode] = useState<'role' | 'user'>('role');
@@ -286,21 +337,71 @@ const Settings = () => {
 
   const getAccess = (role: string, moduleKey: string): boolean => {
     const entry = moduleAccess.find(a => a.role === role && a.module_key === moduleKey);
-    return entry?.is_enabled ?? false;
+    if (entry) return entry.is_enabled;
+    return DEFAULT_ROLE_MODULES[role]?.includes(moduleKey) ?? false;
   };
 
   const toggleAccess = async (role: string, moduleKey: string) => {
     const existing = moduleAccess.find(a => a.role === role && a.module_key === moduleKey);
+    const currentVal = existing ? existing.is_enabled : (DEFAULT_ROLE_MODULES[role]?.includes(moduleKey) ?? false);
+    const newVal = !currentVal;
+
     if (existing) {
-      const newVal = !existing.is_enabled;
       await supabase.from('module_access').update({ is_enabled: newVal }).eq('id', existing.id);
       setModuleAccess(prev => prev.map(a => a.id === existing.id ? { ...a, is_enabled: newVal } : a));
     } else {
       const { data } = await supabase.from('module_access')
-        .insert({ role: role as any, module_key: moduleKey, is_enabled: true })
+        .insert({ role: role as any, module_key: moduleKey, is_enabled: newVal })
         .select().single();
       if (data) setModuleAccess(prev => [...prev, data as ModuleAccessRow]);
     }
+    broadcastSettingsChange({ type: 'module', role, moduleKey, value: newVal });
+  };
+
+  // Accès aux modules spécifiques par profil utilisateur individuel
+  const getUserModuleAccess = (userId: string, role: string, moduleKey: string): boolean => {
+    const override = viewSettings.find(
+      v => (v as any).user_id === userId && v.module_key === 'app_modules' && v.column_key === moduleKey
+    );
+    if (override !== undefined) return override.is_visible;
+    return getAccess(role, moduleKey);
+  };
+
+  const isModuleOverriddenForUser = (userId: string, moduleKey: string): boolean => {
+    return viewSettings.some(
+      v => (v as any).user_id === userId && v.module_key === 'app_modules' && v.column_key === moduleKey
+    );
+  };
+
+  const toggleUserModuleAccess = async (userId: string, role: string, moduleKey: string) => {
+    const existing = viewSettings.find(
+      v => (v as any).user_id === userId && v.module_key === 'app_modules' && v.column_key === moduleKey
+    );
+    const currentVal = existing !== undefined ? existing.is_visible : getAccess(role, moduleKey);
+    const newVal = !currentVal;
+
+    if (existing) {
+      await supabase.from('view_settings').update({ is_visible: newVal }).eq('id', existing.id);
+      setViewSettings(prev => prev.map(v => v.id === existing.id ? { ...v, is_visible: newVal } : v));
+    } else {
+      const { data } = await supabase.from('view_settings')
+        .insert({ role: role as any, module_key: 'app_modules', column_key: moduleKey, is_visible: newVal, user_id: userId } as any)
+        .select().single();
+      if (data) setViewSettings(prev => [...prev, data as ViewSettingRow]);
+    }
+    broadcastSettingsChange({ type: 'module', role, moduleKey, value: newVal });
+  };
+
+  const resetUserModuleOverrides = async (userId: string, role: string) => {
+    const overrides = viewSettings.filter(
+      v => (v as any).user_id === userId && v.module_key === 'app_modules'
+    );
+    if (overrides.length === 0) return;
+    const ids = overrides.map(o => o.id);
+    await supabase.from('view_settings').delete().in('id', ids);
+    setViewSettings(prev => prev.filter(v => !ids.includes(v.id)));
+    broadcastSettingsChange({ type: 'module', role });
+    toast({ title: 'Réinitialisation effectuée', description: 'Les accès aux modules de cet utilisateur suivent désormais son rôle.' });
   };
 
   // Active/désactive plusieurs modules d'un coup pour un rôle (actions groupées).
@@ -326,6 +427,7 @@ const Settings = () => {
       ...prev.map(a => updateIds.includes(a.id) ? { ...a, is_enabled: value } : a),
       ...inserted,
     ]);
+    broadcastSettingsChange({ type: 'module', role });
   };
 
   // Affiche/masque plusieurs colonnes d'un coup pour un rôle ou un utilisateur.
@@ -353,6 +455,7 @@ const Settings = () => {
       ...prev.map(v => updateIds.includes(v.id) ? { ...v, is_visible: value } : v),
       ...inserted,
     ]);
+    broadcastSettingsChange({ type: 'column', role, moduleKey });
   };
 
   const getColumnVisible = (role: string, moduleKey: string, columnKey: string, userId?: string): boolean => {
@@ -371,11 +474,13 @@ const Settings = () => {
         const newVal = !existing.is_visible;
         await supabase.from('view_settings').update({ is_visible: newVal }).eq('id', existing.id);
         setViewSettings(prev => prev.map(v => v.id === existing.id ? { ...v, is_visible: newVal } : v));
+        broadcastSettingsChange({ type: 'column', role, moduleKey, columnKey, value: newVal });
       } else {
         const { data } = await supabase.from('view_settings')
           .insert({ role: role as any, module_key: moduleKey, column_key: columnKey, is_visible: false, user_id: userId } as any)
           .select().single();
         if (data) setViewSettings(prev => [...prev, data as ViewSettingRow]);
+        broadcastSettingsChange({ type: 'column', role, moduleKey, columnKey, value: false });
       }
     } else {
       const existing = viewSettings.find(v => v.role === role && v.module_key === moduleKey && v.column_key === columnKey && !(v as any).user_id);
@@ -383,11 +488,13 @@ const Settings = () => {
         const newVal = !existing.is_visible;
         await supabase.from('view_settings').update({ is_visible: newVal }).eq('id', existing.id);
         setViewSettings(prev => prev.map(v => v.id === existing.id ? { ...v, is_visible: newVal } : v));
+        broadcastSettingsChange({ type: 'column', role, moduleKey, columnKey, value: newVal });
       } else {
         const { data } = await supabase.from('view_settings')
           .insert({ role: role as any, module_key: moduleKey, column_key: columnKey, is_visible: false })
           .select().single();
         if (data) setViewSettings(prev => [...prev, data as ViewSettingRow]);
+        broadcastSettingsChange({ type: 'column', role, moduleKey, columnKey, value: false });
       }
     }
   };
@@ -439,127 +546,263 @@ const Settings = () => {
 
         {/* ── TAB 1 : ACCÈS AUX MODULES ── */}
         <TabsContent value="modules" className="space-y-4">
-          {/* Admin bypass note */}
+          {/* Note de gouvernance */}
           <div className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50/50 px-4 py-3 text-sm text-blue-700 dark:border-blue-800 dark:bg-blue-950/30 dark:text-blue-300">
             <Info className="h-4 w-4 mt-0.5 shrink-0" />
             <span>
-              Les rôles <strong>Administrateur</strong>, <strong>Manager Général</strong> et <strong>Directeur des Opérations</strong> ont
-              toujours accès à <strong>tous les modules</strong> et <strong>toutes les vues</strong>, sans exception, quelle que soit la configuration ci-dessous.
+              L'administrateur technique conserve un accès inconditionnel aux Paramètres. Tous les profils métiers et utilisateurs (y compris Directeur des Opérations et Manager Général) peuvent avoir leurs accès aux modules, vues et boutons paramétrés et ajustés à tout moment.
             </span>
           </div>
-          {/* Role search */}
-          <div className="relative max-w-xs">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Filtrer les rôles..."
-              className="pl-9 h-9"
-              value={roleSearch}
-              onChange={e => setRoleSearch(e.target.value)}
-            />
-          </div>
 
-          {/* Role pills */}
-          <div className="flex flex-wrap gap-2">
-            {EDITABLE_ROLES.filter(role =>
-              ROLES_CONFIG[role].label.toLowerCase().includes(roleSearch.toLowerCase())
-            ).map(role => {
-              const activeCount = MODULES.filter(m => getAccess(role, m.key)).length;
-              const isActive = activeRole === role;
-              return (
-                <button
-                  key={role}
-                  onClick={() => setActiveRole(role)}
-                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-sm font-medium transition-all
-                    ${isActive
-                      ? 'bg-primary text-primary-foreground border-primary shadow-sm'
-                      : 'bg-background text-foreground border-border hover:border-primary/50 hover:bg-muted/50'
-                    }`}
-                >
-                  {ROLES_CONFIG[role].label}
-                  <span className={`text-xs px-1.5 py-0.5 rounded-full font-semibold
-                    ${isActive ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
-                    {activeCount}/{MODULES.length}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Bulk actions for the active role */}
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-4 py-2.5">
-            <span className="text-sm text-muted-foreground">
-              Action groupée pour <span className="font-medium text-foreground">{ROLES_CONFIG[activeRole].label}</span>
-            </span>
-            <div className="flex gap-2">
-              <Button variant="outline" size="sm" className="h-8"
-                onClick={() => setManyAccess(activeRole, MODULES.map(m => m.key), true)}>
-                <Power className="h-3.5 w-3.5 text-emerald-500" /> Tout activer
-              </Button>
-              <Button variant="outline" size="sm" className="h-8"
-                onClick={() => setManyAccess(activeRole, MODULES.map(m => m.key), false)}>
-                <Power className="h-3.5 w-3.5 text-muted-foreground" /> Tout désactiver
-              </Button>
+          {/* Sélecteur de mode : Par rôle vs Par utilisateur */}
+          <div className="flex gap-3 flex-wrap items-end">
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Mode de configuration</Label>
+              <Select value={moduleMode} onValueChange={v => setModuleMode(v as 'role' | 'user')}>
+                <SelectTrigger className="w-48">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="role">
+                    <div className="flex items-center gap-2"><Shield className="h-3.5 w-3.5" /> Par rôle / profil</div>
+                  </SelectItem>
+                  <SelectItem value="user">
+                    <div className="flex items-center gap-2"><User className="h-3.5 w-3.5" /> Par utilisateur individuel</div>
+                  </SelectItem>
+                </SelectContent>
+              </Select>
             </div>
+
+            {moduleMode === 'role' ? (
+              <div className="space-y-1 flex-1 min-w-[200px] max-w-xs">
+                <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Recherche rôle</Label>
+                <div className="relative">
+                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Input
+                    placeholder="Filtrer les rôles..."
+                    className="pl-9 h-9"
+                    value={roleSearch}
+                    onChange={e => setRoleSearch(e.target.value)}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-1 flex-1 min-w-[240px]">
+                <Label className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Sélectionner un utilisateur</Label>
+                <Select
+                  value={selectedModuleUserId || (users[0]?.userId || '')}
+                  onValueChange={setSelectedModuleUserId}
+                >
+                  <SelectTrigger className="w-full sm:w-80"><SelectValue placeholder="Choisir un utilisateur" /></SelectTrigger>
+                  <SelectContent>
+                    {users.map(u => (
+                      <SelectItem key={u.userId} value={u.userId}>
+                        {u.firstName} {u.lastName}
+                        <span className="text-muted-foreground ml-1">({ROLES_CONFIG[u.role]?.label || u.role})</span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
           </div>
 
-          {/* Module grid for the active role */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {SECTIONS.map(section => {
-              const sectionModules = MODULES.filter(m => m.section === section.key);
-              const enabledCount = sectionModules.filter(m => getAccess(activeRole, m.key)).length;
-              const allOn = enabledCount === sectionModules.length;
-              return (
-                <Card key={section.key}>
-                  <CardHeader className="pb-3">
-                    <CardTitle className="flex items-center justify-between text-sm font-semibold">
-                      <span className="flex items-center gap-2">
-                        <section.icon className="h-4 w-4 text-muted-foreground" />
-                        {section.label}
+          {moduleMode === 'role' ? (
+            <>
+              {/* Role pills */}
+              <div className="flex flex-wrap gap-2">
+                {EDITABLE_ROLES.filter(role =>
+                  (ROLES_CONFIG[role]?.label || role).toLowerCase().includes(roleSearch.toLowerCase())
+                ).map(role => {
+                  const activeCount = MODULES.filter(m => getAccess(role, m.key)).length;
+                  const isActive = activeRole === role;
+                  return (
+                    <button
+                      key={role}
+                      onClick={() => setActiveRole(role)}
+                      className={`flex items-center gap-2 px-3 py-1.5 rounded-lg border text-sm font-medium transition-all
+                        ${isActive
+                          ? 'bg-primary text-primary-foreground border-primary shadow-sm'
+                          : 'bg-background text-foreground border-border hover:border-primary/50 hover:bg-muted/50'
+                        }`}
+                    >
+                      {ROLES_CONFIG[role]?.label || role}
+                      <span className={`text-xs px-1.5 py-0.5 rounded-full font-semibold
+                        ${isActive ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-muted text-muted-foreground'}`}>
+                        {activeCount}/{MODULES.length}
                       </span>
-                      <div className="flex items-center gap-2">
-                        <Badge variant="secondary" className="text-xs">
-                          {enabledCount}/{sectionModules.length} actif{enabledCount > 1 ? 's' : ''}
-                        </Badge>
-                        <button
-                          type="button"
-                          onClick={() => setManyAccess(activeRole, sectionModules.map(m => m.key), !allOn)}
-                          className="text-xs font-normal text-primary hover:underline"
-                        >
-                          {allOn ? 'Tout désact.' : 'Tout act.'}
-                        </button>
-                      </div>
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="pt-0 space-y-1">
-                    {sectionModules.map(mod => {
-                      const enabled = getAccess(activeRole, mod.key);
-                      return (
-                        <div
-                          key={mod.key}
-                          className={`flex items-center justify-between px-3 py-2 rounded-md transition-colors
-                            ${enabled ? 'bg-primary/5' : 'bg-muted/30'}`}
-                        >
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Bulk actions for the active role */}
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-4 py-2.5">
+                <span className="text-sm text-muted-foreground">
+                  Action groupée pour <span className="font-medium text-foreground">{ROLES_CONFIG[activeRole]?.label || activeRole}</span>
+                </span>
+                <div className="flex gap-2">
+                  <Button variant="outline" size="sm" className="h-8"
+                    onClick={() => setManyAccess(activeRole, MODULES.map(m => m.key), true)}>
+                    <Power className="h-3.5 w-3.5 text-emerald-500" /> Tout activer
+                  </Button>
+                  <Button variant="outline" size="sm" className="h-8"
+                    onClick={() => setManyAccess(activeRole, MODULES.map(m => m.key), false)}>
+                    <Power className="h-3.5 w-3.5 text-muted-foreground" /> Tout désactiver
+                  </Button>
+                </div>
+              </div>
+
+              {/* Module grid for the active role */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {SECTIONS.map(section => {
+                  const sectionModules = MODULES.filter(m => m.section === section.key);
+                  const enabledCount = sectionModules.filter(m => getAccess(activeRole, m.key)).length;
+                  const allOn = enabledCount === sectionModules.length;
+                  return (
+                    <Card key={section.key}>
+                      <CardHeader className="pb-3">
+                        <CardTitle className="flex items-center justify-between text-sm font-semibold">
+                          <span className="flex items-center gap-2">
+                            <section.icon className="h-4 w-4 text-muted-foreground" />
+                            {section.label}
+                          </span>
                           <div className="flex items-center gap-2">
-                            {enabled
-                              ? <CheckCircle2 className="h-3.5 w-3.5 text-primary shrink-0" />
-                              : <XCircle className="h-3.5 w-3.5 text-muted-foreground/40 shrink-0" />
-                            }
-                            <span className={`text-sm ${enabled ? 'text-foreground' : 'text-muted-foreground'}`}>
-                              {mod.label}
-                            </span>
+                            <Badge variant="secondary" className="text-xs">
+                              {enabledCount}/{sectionModules.length} actif{enabledCount > 1 ? 's' : ''}
+                            </Badge>
+                            <button
+                              type="button"
+                              onClick={() => setManyAccess(activeRole, sectionModules.map(m => m.key), !allOn)}
+                              className="text-xs font-normal text-primary hover:underline"
+                            >
+                              {allOn ? 'Tout désact.' : 'Tout act.'}
+                            </button>
                           </div>
-                          <Switch
-                            checked={enabled}
-                            onCheckedChange={() => toggleAccess(activeRole, mod.key)}
-                          />
-                        </div>
+                        </CardTitle>
+                      </CardHeader>
+                      <CardContent className="pt-0 space-y-1">
+                        {sectionModules.map(mod => {
+                          const enabled = getAccess(activeRole, mod.key);
+                          return (
+                            <div
+                              key={mod.key}
+                              className={`flex items-center justify-between px-3 py-2 rounded-md transition-colors
+                                ${enabled ? 'bg-primary/5' : 'bg-muted/30'}`}
+                            >
+                              <div className="flex items-center gap-2">
+                                {enabled
+                                  ? <CheckCircle2 className="h-3.5 w-3.5 text-primary shrink-0" />
+                                  : <XCircle className="h-3.5 w-3.5 text-muted-foreground/40 shrink-0" />
+                                }
+                                <span className={`text-sm ${enabled ? 'text-foreground' : 'text-muted-foreground'}`}>
+                                  {mod.label}
+                                </span>
+                              </div>
+                              <Switch
+                                checked={enabled}
+                                onCheckedChange={() => toggleAccess(activeRole, mod.key)}
+                              />
+                            </div>
+                          );
+                        })}
+                      </CardContent>
+                    </Card>
+                  );
+                })}
+              </div>
+            </>
+          ) : (
+            (() => {
+              const currentUserId = selectedModuleUserId || users[0]?.userId || '';
+              const targetUser = users.find(u => u.userId === currentUserId);
+              const userRole = targetUser?.role || 'client_direct';
+              const hasCustomOverrides = MODULES.some(m => isModuleOverriddenForUser(currentUserId, m.key));
+
+              return (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 bg-muted/40 rounded-lg p-3 border border-border">
+                    <div className="flex items-center gap-2">
+                      <User className="h-4 w-4 text-primary" />
+                      <span className="font-medium text-sm">
+                        {targetUser ? `${targetUser.firstName} ${targetUser.lastName}` : 'Utilisateur sélectionné'}
+                      </span>
+                      <Badge variant="outline">{ROLES_CONFIG[userRole]?.label || userRole}</Badge>
+                      {hasCustomOverrides && (
+                        <Badge className="bg-amber-500/15 text-amber-700 border-amber-300 text-xs">
+                          Accès personnalisés actifs
+                        </Badge>
+                      )}
+                    </div>
+                    {hasCustomOverrides && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-xs text-muted-foreground hover:text-foreground"
+                        onClick={() => resetUserModuleOverrides(currentUserId, userRole)}
+                      >
+                        Réinitialiser sur le rôle
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {SECTIONS.map(section => {
+                      const sectionModules = MODULES.filter(m => m.section === section.key);
+                      const enabledCount = sectionModules.filter(m => getUserModuleAccess(currentUserId, userRole, m.key)).length;
+                      return (
+                        <Card key={section.key}>
+                          <CardHeader className="pb-3">
+                            <CardTitle className="flex items-center justify-between text-sm font-semibold">
+                              <span className="flex items-center gap-2">
+                                <section.icon className="h-4 w-4 text-muted-foreground" />
+                                {section.label}
+                              </span>
+                              <Badge variant="secondary" className="text-xs">
+                                {enabledCount}/{sectionModules.length} actif{enabledCount > 1 ? 's' : ''}
+                              </Badge>
+                            </CardTitle>
+                          </CardHeader>
+                          <CardContent className="pt-0 space-y-1">
+                            {sectionModules.map(mod => {
+                              const enabled = getUserModuleAccess(currentUserId, userRole, mod.key);
+                              const isOverridden = isModuleOverriddenForUser(currentUserId, mod.key);
+                              return (
+                                <div
+                                  key={mod.key}
+                                  className={`flex items-center justify-between px-3 py-2 rounded-md transition-colors
+                                    ${enabled ? 'bg-primary/5' : 'bg-muted/30'}`}
+                                >
+                                  <div className="flex items-center gap-2">
+                                    {enabled
+                                      ? <CheckCircle2 className="h-3.5 w-3.5 text-primary shrink-0" />
+                                      : <XCircle className="h-3.5 w-3.5 text-muted-foreground/40 shrink-0" />
+                                    }
+                                    <span className={`text-sm ${enabled ? 'text-foreground' : 'text-muted-foreground'}`}>
+                                      {mod.label}
+                                    </span>
+                                    {isOverridden && (
+                                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 font-medium">
+                                        personnalisé
+                                      </span>
+                                    )}
+                                  </div>
+                                  <Switch
+                                    checked={enabled}
+                                    onCheckedChange={() => toggleUserModuleAccess(currentUserId, userRole, mod.key)}
+                                  />
+                                </div>
+                              );
+                            })}
+                          </CardContent>
+                        </Card>
                       );
                     })}
-                  </CardContent>
-                </Card>
+                  </div>
+                </div>
               );
-            })}
-          </div>
+            })()
+          )}
         </TabsContent>
 
         {/* ── TAB 2 : VISIBILITÉ DES VUES ── */}

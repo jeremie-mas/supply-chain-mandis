@@ -740,22 +740,27 @@ const Payments = () => {
                         {v('date') && <TableCell className="text-muted-foreground text-sm">{payment.date}</TableCell>}
                         <TableCell>
                           <div className="flex items-center gap-1">
-                            {payment.status === 'en_attente' && (
+                            {v('btn_valider') && payment.status === 'en_attente' && (
                               <Button
                                 variant="ghost"
                                 size="icon"
                                 className="text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50"
                                 onClick={(e) => { e.stopPropagation(); openValidate(payment); }}
+                                title="Valider paiement"
                               >
                                 <CheckCircle className="h-4 w-4" />
                               </Button>
                             )}
-                            <Button variant="ghost" size="icon" onClick={(e) => { e.stopPropagation(); handleDownloadInvoice(payment); }}>
-                              <Download className="h-4 w-4" />
-                            </Button>
-                            <Button variant="ghost" size="icon" onClick={(e) => { e.stopPropagation(); setSelectedPayment(payment); }}>
-                              <Eye className="h-4 w-4" />
-                            </Button>
+                            {v('btn_telecharger_facture') && (
+                              <Button variant="ghost" size="icon" onClick={(e) => { e.stopPropagation(); handleDownloadInvoice(payment); }} title="Télécharger facture">
+                                <Download className="h-4 w-4" />
+                              </Button>
+                            )}
+                            {v('btn_details') && (
+                              <Button variant="ghost" size="icon" onClick={(e) => { e.stopPropagation(); setSelectedPayment(payment); }} title="Voir détails">
+                                <Eye className="h-4 w-4" />
+                              </Button>
+                            )}
                           </div>
                         </TableCell>
                       </TableRow>

@@ -44,6 +44,7 @@ const Inventory = () => {
   const [stockItems, setStockItems] = useState<StockWithProduct[]>([]);
   const [movements, setMovements] = useState<MovementWithProduct[]>([]);
   const [loading, setLoading] = useState(true);
+  const [rlsBlocked, setRlsBlocked] = useState(false);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
 
@@ -83,9 +84,21 @@ const Inventory = () => {
 
   const fetchData = async () => {
     setLoading(true);
+    setRlsBlocked(false);
     let stockQuery = supabase.from('stock').select('*, products(*)').order('quantite', { ascending: true });
     if (selectedPaysId !== 'all') stockQuery = stockQuery.eq('pays_id', selectedPaysId);
-    const { data: stockData } = await stockQuery;
+    const { data: stockData, error: stockError } = await stockQuery;
+
+    if (stockError) {
+      if (stockError.code === '42501' || stockError.message?.includes('permission') || stockError.message?.includes('policy')) {
+        setRlsBlocked(true);
+      } else {
+        toast({ title: 'Erreur stock', description: stockError.message, variant: 'destructive' });
+      }
+      setStockItems([]);
+      setLoading(false);
+      return;
+    }
 
     // Tous les produits du catalogue (pour l'enregistrement et l'affichage des mouvements)
     const { data: prodData } = await supabase.from('products').select('*').order('name');
@@ -115,11 +128,33 @@ const Inventory = () => {
     }
 
     // Le vrai stock de vouchers = vouchers disponibles dans la table vouchers
-    const { count: vCount } = await supabase
+    // (RLS peut bloquer pour les non-gestionnaires de vouchers — on ignore silencieusement)
+    const { count: vCount, error: vErr } = await supabase
       .from('vouchers').select('id', { count: 'exact', head: true }).eq('status', 'disponible');
-    setVoucherCount(vCount || 0);
+    if (!vErr) setVoucherCount(vCount || 0);
 
-    setStockItems((stockData as StockWithProduct[]) || []);
+    const safeStockList: StockWithProduct[] = ((stockData as any[]) || []).map(s => {
+      const product = s.products || (prodData as ProductRow[])?.find(p => p.id === s.product_id) || {
+        id: s.product_id,
+        name: 'Produit',
+        reference: 'REF',
+        category: 'Décodeur',
+        unite: 'pièce',
+        is_active: true,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        pays_id: null,
+        description: null,
+        prix_achat: 0,
+        prix_vente: 0,
+        colisage: null,
+        sous_type: null,
+        voucher_formule: null,
+      };
+      return { ...s, products: product };
+    });
+
+    setStockItems(safeStockList);
     setMovements(movementsList);
     setLoading(false);
   };
@@ -161,7 +196,8 @@ const Inventory = () => {
 
   const filteredStock = stockItems.filter(s => {
     const p = s.products;
-    const matchSearch = p.name.toLowerCase().includes(search.toLowerCase()) || p.reference.toLowerCase().includes(search.toLowerCase());
+    if (!p) return false;
+    const matchSearch = (p.name || '').toLowerCase().includes(search.toLowerCase()) || (p.reference || '').toLowerCase().includes(search.toLowerCase());
     const matchCat = categoryFilter === 'all' || p.category === categoryFilter;
     return matchSearch && matchCat;
   });
@@ -440,65 +476,69 @@ const Inventory = () => {
             className="hidden"
             onChange={handleImportFile}
           />
-          <Button variant="outline" onClick={() => importInputRef.current?.click()} disabled={importing}>
-            <Upload className="mr-2 h-4 w-4" />{importing ? 'Import...' : 'Importer CSV/Excel'}
-          </Button>
-        <Dialog open={movementOpen} onOpenChange={setMovementOpen}>
-          <DialogTrigger asChild>
-            <Button className="gradient-primary"><Plus className="mr-2 h-4 w-4" /> Nouveau mouvement</Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-md">
-            <DialogHeader>
-              <DialogTitle>Enregistrer un mouvement</DialogTitle>
-              <DialogDescription>Entrée ou sortie de stock</DialogDescription>
-            </DialogHeader>
-            <div className="grid gap-4 py-4">
-              <div className="space-y-2">
-                <Label>Type de mouvement</Label>
-                <Select value={mvtType} onValueChange={(v: 'entree' | 'sortie') => setMvtType(v)}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="entree">📥 Entrée (réception)</SelectItem>
-                    <SelectItem value="sortie">📤 Sortie (expédition / vente)</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>Produit</Label>
-                <Select value={mvtProduct} onValueChange={setMvtProduct}>
-                  <SelectTrigger><SelectValue placeholder="Sélectionner un produit" /></SelectTrigger>
-                  <SelectContent>
-                    {allProducts.map(p => (
-                      <SelectItem key={p.id} value={p.id}>
-                        {p.name}{p.sous_type ? ` ${p.sous_type}` : ''} — {p.category}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>
-                  Quantité {mvtProduct && allProducts.find(p => p.id === mvtProduct)?.category === 'Décodeur'
-                    ? '(en cartons de 20)' : '(en unités)'}
-                </Label>
-                <Input type="number" min="1" value={mvtQuantite} onChange={e => setMvtQuantite(e.target.value)} placeholder="Ex: 5" />
-                {mvtProduct && allProducts.find(p => p.id === mvtProduct)?.category === 'Décodeur' && mvtQuantite && (
-                  <p className="text-xs text-muted-foreground">= {parseInt(mvtQuantite || '0') * 20} unités</p>
-                )}
-              </div>
-              <div className="space-y-2">
-                <Label>Motif / Référence</Label>
-                <Textarea value={mvtRaison} onChange={e => setMvtRaison(e.target.value)} placeholder="Ex: Réception BL #2026-0300" />
-              </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setMovementOpen(false)}>Annuler</Button>
-              <Button className="gradient-primary" onClick={handleAddMovement} disabled={!mvtProduct || !mvtQuantite}>
-                {mvtType === 'entree' ? '📥 Enregistrer l\'entrée' : '📤 Enregistrer la sortie'}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+          {v('btn_import') && (
+            <Button variant="outline" onClick={() => importInputRef.current?.click()} disabled={importing}>
+              <Upload className="mr-2 h-4 w-4" />{importing ? 'Import...' : 'Importer CSV/Excel'}
+            </Button>
+          )}
+          {v('btn_nouveau_mouvement') && (
+            <Dialog open={movementOpen} onOpenChange={setMovementOpen}>
+              <DialogTrigger asChild>
+                <Button className="gradient-primary"><Plus className="mr-2 h-4 w-4" /> Nouveau mouvement</Button>
+              </DialogTrigger>
+              <DialogContent className="max-w-md">
+                <DialogHeader>
+                  <DialogTitle>Enregistrer un mouvement</DialogTitle>
+                  <DialogDescription>Entrée ou sortie de stock</DialogDescription>
+                </DialogHeader>
+                <div className="grid gap-4 py-4">
+                  <div className="space-y-2">
+                    <Label>Type de mouvement</Label>
+                    <Select value={mvtType} onValueChange={(v: 'entree' | 'sortie') => setMvtType(v)}>
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="entree">📥 Entrée (réception)</SelectItem>
+                        <SelectItem value="sortie">📤 Sortie (expédition / vente)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Produit</Label>
+                    <Select value={mvtProduct} onValueChange={setMvtProduct}>
+                      <SelectTrigger><SelectValue placeholder="Sélectionner un produit" /></SelectTrigger>
+                      <SelectContent>
+                        {allProducts.map(p => (
+                          <SelectItem key={p.id} value={p.id}>
+                            {p.name}{p.sous_type ? ` ${p.sous_type}` : ''} — {p.category}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label>
+                      Quantité {mvtProduct && allProducts.find(p => p.id === mvtProduct)?.category === 'Décodeur'
+                        ? '(en cartons de 20)' : '(en unités)'}
+                    </Label>
+                    <Input type="number" min="1" value={mvtQuantite} onChange={e => setMvtQuantite(e.target.value)} placeholder="Ex: 5" />
+                    {mvtProduct && allProducts.find(p => p.id === mvtProduct)?.category === 'Décodeur' && mvtQuantite && (
+                      <p className="text-xs text-muted-foreground">= {parseInt(mvtQuantite || '0') * 20} unités</p>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Motif / Référence</Label>
+                    <Textarea value={mvtRaison} onChange={e => setMvtRaison(e.target.value)} placeholder="Ex: Réception BL #2026-0300" />
+                  </div>
+                </div>
+                <DialogFooter>
+                  <Button variant="outline" onClick={() => setMovementOpen(false)}>Annuler</Button>
+                  <Button className="gradient-primary" onClick={handleAddMovement} disabled={!mvtProduct || !mvtQuantite}>
+                    {mvtType === 'entree' ? '📥 Enregistrer l\'entrée' : '📤 Enregistrer la sortie'}
+                  </Button>
+                </DialogFooter>
+              </DialogContent>
+            </Dialog>
+          )}
         </div>
       </div>
 
@@ -561,6 +601,22 @@ const Inventory = () => {
               </div>
               {loading ? (
                 <div className="text-center py-8 text-muted-foreground">Chargement...</div>
+              ) : rlsBlocked ? (
+                <div className="text-center py-12 text-muted-foreground">
+                  <Package className="h-10 w-10 mx-auto mb-3 opacity-30" />
+                  <p className="font-medium">Accès au stock non disponible</p>
+                  <p className="text-sm mt-1 opacity-70">Votre profil n'a pas les droits d'accès à la table de stock.<br />Contactez un administrateur.</p>
+                </div>
+              ) : stockItems.length === 0 ? (
+                <div className="text-center py-12 text-muted-foreground">
+                  <Package className="h-10 w-10 mx-auto mb-3 opacity-30" />
+                  <p className="font-medium">Aucun stock enregistré</p>
+                  <p className="text-sm mt-1 opacity-70">Aucune ligne de stock n'existe encore pour ce pays.<br />Utilisez un mouvement d'entrée pour initialiser le stock.</p>
+                </div>
+              ) : filteredStock.length === 0 ? (
+                <div className="text-center py-8 text-muted-foreground">
+                  <p>Aucun produit ne correspond à votre recherche.</p>
+                </div>
               ) : (
                 <div className="overflow-x-auto">
                 <Table>

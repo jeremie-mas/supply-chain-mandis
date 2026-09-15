@@ -12,8 +12,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { toast } from 'sonner';
-import { Plus, CheckCircle2, XCircle, Image as ImageIcon, Loader2 } from 'lucide-react';
+import { Plus, CheckCircle2, XCircle, Image as ImageIcon, Loader2, Tv, Clock, CheckCircle, Calendar } from 'lucide-react';
 import { LocalityValue, CommercialTerrainLocalitySelector } from '@/components/LocalitySelector';
+import { useViewSettings } from '@/hooks/useModuleAccess';
 
 type Kind = 'pdv' | 'boutique' | 'showroom';
 
@@ -48,6 +49,7 @@ function statusBadge(s: string) {
 
 export default function Subscriptions() {
   const { user } = useAuth();
+  const { isColumnVisible: col } = useViewSettings('subscriptions');
   const role = user?.role;
   const isCreator = ['point_de_vente', 'boutique', 'commercial_terrain', 'vendeur', 'responsable_regional'].includes(role || '');
   const isValidator = ['manager_general', 'directeur_operations', 'responsable_ventes', 'administrateur', 'responsable_regional'].includes(role || '');
@@ -75,6 +77,18 @@ export default function Subscriptions() {
     if (tab === 'all') return rows;
     return rows.filter(r => r.status === tab);
   }, [rows, tab]);
+
+  const stats = useMemo(() => {
+    const total = rows.length;
+    const enAttente = rows.filter(r => r.status === 'en_attente').length;
+    const valides = rows.filter(r => ['validee_do', 'validee_ventes', 'validee'].includes(r.status)).length;
+    const thisMonth = rows.filter(r => {
+      const d = new Date(r.created_at);
+      const now = new Date();
+      return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear();
+    }).length;
+    return { total, enAttente, valides, thisMonth };
+  }, [rows]);
 
   const handleValidate = async (id: string, next: 'validee_do' | 'validee_ventes' | 'validee' | 'refusee') => {
     const payload: any = { status: next };
@@ -117,13 +131,41 @@ export default function Subscriptions() {
           <h1 className="text-3xl font-bold text-foreground">Abonnements</h1>
           <p className="text-muted-foreground">Saisie & suivi des abonnements PDV, Boutique et Showroom</p>
         </div>
-        {isCreator && (
+        {isCreator && col('btn_nouveau') && (
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
               <Button><Plus className="h-4 w-4" /> Nouvel abonnement</Button>
             </DialogTrigger>
             <SubscriptionFormDialog onClose={() => { setOpen(false); load(); }} />
           </Dialog>
+        )}
+      </div>
+
+      {/* KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {col('kpi_total') && (
+          <Card><CardContent className="p-4 flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-primary/10 text-primary"><Tv className="h-5 w-5" /></div>
+            <div><p className="text-xl font-bold">{stats.total}</p><p className="text-xs text-muted-foreground">Total abonnements</p></div>
+          </CardContent></Card>
+        )}
+        {col('kpi_en_attente') && (
+          <Card><CardContent className="p-4 flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-600"><Clock className="h-5 w-5" /></div>
+            <div><p className="text-xl font-bold">{stats.enAttente}</p><p className="text-xs text-muted-foreground">En attente</p></div>
+          </CardContent></Card>
+        )}
+        {col('kpi_valides') && (
+          <Card><CardContent className="p-4 flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-600"><CheckCircle className="h-5 w-5" /></div>
+            <div><p className="text-xl font-bold">{stats.valides}</p><p className="text-xs text-muted-foreground">Validés</p></div>
+          </CardContent></Card>
+        )}
+        {col('kpi_mensuels') && (
+          <Card><CardContent className="p-4 flex items-center gap-3">
+            <div className="p-2.5 rounded-xl bg-blue-500/10 text-blue-600"><Calendar className="h-5 w-5" /></div>
+            <div><p className="text-xl font-bold">{stats.thisMonth}</p><p className="text-xs text-muted-foreground">Ce mois-ci</p></div>
+          </CardContent></Card>
         )}
       </div>
 
@@ -151,14 +193,15 @@ export default function Subscriptions() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>Type</TableHead>
-                      <TableHead>Client</TableHead>
-                      <TableHead>Décodeur</TableHead>
-                      <TableHead>Voucher</TableHead>
-                      <TableHead>Formule</TableHead>
-                      <TableHead>Durée</TableHead>
-                      <TableHead>Statut</TableHead>
+                      {col('client_name') && <TableHead>Client</TableHead>}
+                      {col('voucher_number') && <TableHead>Décodeur</TableHead>}
+                      {col('voucher_number') && <TableHead>Voucher</TableHead>}
+                      {col('formule') && <TableHead>Formule</TableHead>}
+                      {col('formule') && <TableHead>Durée</TableHead>}
+                      {col('montant') && <TableHead className="text-right">Montant</TableHead>}
+                      {col('status') && <TableHead>Statut</TableHead>}
                       <TableHead>Créé par</TableHead>
-                      <TableHead>Date</TableHead>
+                      {col('date_debut') && <TableHead>Date</TableHead>}
                       <TableHead>Photo</TableHead>
                       <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
@@ -167,14 +210,15 @@ export default function Subscriptions() {
                     {filtered.map(r => (
                       <TableRow key={r.id}>
                         <TableCell><Badge variant="secondary">{KIND_LABEL[r.kind as Kind]}</Badge></TableCell>
-                        <TableCell className="font-medium">{r.client_name}</TableCell>
-                        <TableCell className="font-mono text-xs">{r.decoder_number || '—'}</TableCell>
-                        <TableCell className="font-mono text-xs">{r.voucher_number || '—'}</TableCell>
-                        <TableCell>{r.formula || '—'}</TableCell>
-                        <TableCell>{r.duration || '—'}</TableCell>
-                        <TableCell>{statusBadge(r.status)}</TableCell>
+                        {col('client_name') && <TableCell className="font-medium">{r.client_name}</TableCell>}
+                        {col('voucher_number') && <TableCell className="font-mono text-xs">{r.decoder_number || '—'}</TableCell>}
+                        {col('voucher_number') && <TableCell className="font-mono text-xs">{r.voucher_number || '—'}</TableCell>}
+                        {col('formule') && <TableCell>{r.formula || '—'}</TableCell>}
+                        {col('formule') && <TableCell>{r.duration || '—'}</TableCell>}
+                        {col('montant') && <TableCell className="text-right font-semibold">{r.montant ? `${r.montant.toLocaleString('fr-FR')} F` : '—'}</TableCell>}
+                        {col('status') && <TableCell>{statusBadge(r.status)}</TableCell>}
                         <TableCell className="text-sm">{r.created_by_name || '—'}</TableCell>
-                        <TableCell className="text-sm text-muted-foreground">{new Date(r.created_at).toLocaleDateString('fr-FR')}</TableCell>
+                        {col('date_debut') && <TableCell className="text-sm text-muted-foreground">{new Date(r.created_at).toLocaleDateString('fr-FR')}</TableCell>}
                         <TableCell>
                           {r.photo_url ? (
                             <button

@@ -27,8 +27,12 @@ type OrderRow = Tables<'orders'>;
 type OrderItemRow = Tables<'order_items'>;
 type ProductRow = Tables<'products'>;
 
+interface OrderItemWithProduct extends OrderItemRow {
+  products?: { name: string; category: string; sous_type?: string | null } | null;
+}
+
 interface OrderWithItems extends OrderRow {
-  order_items: OrderItemRow[];
+  order_items: OrderItemWithProduct[];
 }
 
 type OrderStatus = 'en_attente' | 'validee_do' | 'validee_ventes' | 'en_preparation' | 'en_livraison' | 'livree' | 'annulee';
@@ -58,6 +62,46 @@ const MOBILE_MONEY_OPERATORS = [
   { value: 'moov', label: 'Moov Money' },
   { value: 'wave', label: 'Wave' },
 ];
+
+const renderOrderItemsSummary = (items?: OrderItemWithProduct[]) => {
+  if (!items || items.length === 0) {
+    return <span className="text-muted-foreground text-xs italic">Non spécifié</span>;
+  }
+
+  const categories = Array.from(new Set(items.map(i => {
+    if (i.products?.category) return i.products.category;
+    const name = (i.product_name || '').toLowerCase();
+    if (name.includes('voucher')) return 'Voucher';
+    if (name.includes('décodeur') || name.includes('decodeur')) return 'Décodeur';
+    if (name.includes('parabole') || name.includes('kit')) return 'Kit Parabole';
+    return 'Article';
+  })));
+
+  return (
+    <div className="space-y-1 max-w-[280px]">
+      <div className="flex flex-wrap gap-1">
+        {categories.map((cat, idx) => (
+          <Badge
+            key={idx}
+            variant="outline"
+            className={`text-[11px] font-medium px-1.5 py-0 ${
+              cat === 'Décodeur' ? 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950 dark:text-blue-300' :
+              cat === 'Kit Parabole' ? 'bg-cyan-50 text-cyan-700 border-cyan-200 dark:bg-cyan-950 dark:text-cyan-300' :
+              cat === 'Voucher' ? 'bg-purple-50 text-purple-700 border-purple-200 dark:bg-purple-950 dark:text-purple-300' :
+              'bg-muted text-foreground'
+            }`}
+          >
+            {cat}
+          </Badge>
+        ))}
+      </div>
+      <p className="text-xs text-muted-foreground line-clamp-2" title={items.map(i => `${i.product_name} (x${i.quantity})`).join(', ')}>
+        {items.map(i => `${i.product_name}${i.quantity > 1 ? ` (x${i.quantity})` : ''}`).join(', ')}
+      </p>
+    </div>
+  );
+};
+
 
 const Orders = () => {
   const { selectedPaysId, user } = useAuth();
@@ -104,7 +148,7 @@ const Orders = () => {
 
   const fetchOrders = async () => {
     setLoading(true);
-    let query = supabase.from('orders').select('*, order_items(*)').order('created_at', { ascending: false });
+    let query = supabase.from('orders').select('*, order_items(id, product_name, quantity, unit_price, product_id, voucher_formule, products(name, category, sous_type))').order('created_at', { ascending: false });
     if (selectedPaysId !== 'all') query = query.eq('pays_id', selectedPaysId);
     // Les profils "client" (4 rôles) ne voient que leurs propres commandes
     if (isSelfOrderer && user) query = query.eq('created_by', user.id);
@@ -490,11 +534,12 @@ const Orders = () => {
               : 'Suivi et gestion de toutes les commandes'}
           </p>
         </div>
-        <Dialog open={newOrderOpen} onOpenChange={setNewOrderOpen}>
-          <DialogTrigger asChild>
-            <Button className="gradient-primary"><Plus className="mr-2 h-4 w-4" /> Nouvelle commande</Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-lg">
+        {v('btn_nouvelle_commande') && (
+          <Dialog open={newOrderOpen} onOpenChange={setNewOrderOpen}>
+            <DialogTrigger asChild>
+              <Button className="gradient-primary"><Plus className="mr-2 h-4 w-4" /> Nouvelle commande</Button>
+            </DialogTrigger>
+            <DialogContent className="max-w-lg">
             <DialogHeader>
               <DialogTitle>Créer une commande</DialogTitle>
               <DialogDescription>Sélectionnez les produits et quantités.</DialogDescription>
@@ -577,6 +622,7 @@ const Orders = () => {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+        )}
       </div>
 
       {/* Stats */}
@@ -657,12 +703,13 @@ const Orders = () => {
                       {v('order_number') && <TableHead>N° Commande</TableHead>}
                       {v('client') && <TableHead>Client</TableHead>}
                       {v('client_type') && <TableHead>Type</TableHead>}
+                      {v('categories') && <TableHead>Catégories</TableHead>}
                       {v('status') && <TableHead>Statut</TableHead>}
                       {v('payment_status') && <TableHead>Paiement</TableHead>}
                       {v('total') && <TableHead className="text-right">Montant</TableHead>}
                       <TableHead>Date</TableHead>
                       {v('pays_id') && <TableHead>Pays</TableHead>}
-                      <TableHead></TableHead>
+                      {v('btn_details') && <TableHead></TableHead>}
                     </>
                   )}
                 </TableRow>
@@ -686,19 +733,20 @@ const Orders = () => {
                           </TableCell>
                           <TableCell className="text-right font-semibold">{formatCFA(order.total)}</TableCell>
                           <TableCell className="text-muted-foreground text-sm">{new Date(order.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' })}</TableCell>
-                          <TableCell><Button variant="ghost" size="icon"><Eye className="h-4 w-4" /></Button></TableCell>
+                          {v('btn_details') && <TableCell><Button variant="ghost" size="icon"><Eye className="h-4 w-4" /></Button></TableCell>}
                         </>
                       ) : (
                         <>
                           {v('order_number') && <TableCell className="font-mono font-medium">{order.order_number}</TableCell>}
                           {v('client') && <TableCell className="font-medium">{order.client}</TableCell>}
                           {v('client_type') && <TableCell><Badge variant="outline">{order.client_type === 'grossiste' ? 'Grossiste' : 'Boutique'}</Badge></TableCell>}
+                          {v('categories') && <TableCell>{renderOrderItemsSummary(order.order_items)}</TableCell>}
                           {v('status') && <TableCell><span className={`inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium ${sc.className}`}><sc.icon className="h-3 w-3" />{sc.label}</span></TableCell>}
                           {v('payment_status') && <TableCell><span className={`inline-flex px-2 py-1 rounded-full text-xs font-medium ${pc.className}`}>{pc.label}</span></TableCell>}
                           {v('total') && <TableCell className="text-right font-semibold">{formatCFA(order.total)}</TableCell>}
                           <TableCell className="text-muted-foreground text-sm">{new Date(order.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' })}</TableCell>
                           {v('pays_id') && <TableCell><Badge variant="outline">{PAYS_LIST.find(p => p.id === order.pays_id)?.code || '—'}</Badge></TableCell>}
-                          <TableCell><Button variant="ghost" size="icon"><Eye className="h-4 w-4" /></Button></TableCell>
+                          {v('btn_details') && <TableCell><Button variant="ghost" size="icon"><Eye className="h-4 w-4" /></Button></TableCell>}
                         </>
                       )}
                     </TableRow>
@@ -751,10 +799,14 @@ const Orders = () => {
                 </div>
                 {selectedOrder.notes && (<><Separator /><div><h4 className="font-semibold mb-1">Notes</h4><p className="text-sm text-muted-foreground">{selectedOrder.notes}</p></div></>)}
 
-                <Separator />
-                <Button variant="outline" className="w-full" onClick={() => handleDownloadBonCommande(selectedOrder)}>
-                  <Download className="mr-2 h-4 w-4" /> Télécharger le bon de commande
-                </Button>
+                {v('btn_telecharger_bon') && (
+                  <>
+                    <Separator />
+                    <Button variant="outline" className="w-full" onClick={() => handleDownloadBonCommande(selectedOrder)}>
+                      <Download className="mr-2 h-4 w-4" /> Télécharger le bon de commande
+                    </Button>
+                  </>
+                )}
 
                 {/* Statut paiement / livraison récap */}
                 <Separator />
@@ -794,14 +846,14 @@ const Orders = () => {
                 </div>
 
                 {/* Action DO : 1ère validation */}
-                {isDO && selectedOrder.status === 'en_attente' && (
+                {isDO && selectedOrder.status === 'en_attente' && v('btn_valider_do') && (
                   <Button className="w-full gradient-primary" onClick={() => handleValidateAsDO(selectedOrder)}>
                     <ShieldCheck className="mr-2 h-4 w-4" /> Valider (DO)
                   </Button>
                 )}
 
                 {/* Action Resp. Ventes : 2e validation, après DO */}
-                {isRespVentes && selectedOrder.status === 'validee_do' && (
+                {isRespVentes && selectedOrder.status === 'validee_do' && v('btn_valider_ventes') && (
                   <Button className="w-full gradient-primary" onClick={() => handleValidateAsVentes(selectedOrder)}>
                     <CheckCircle className="mr-2 h-4 w-4" /> Valider (Ventes) — débloque le paiement
                   </Button>

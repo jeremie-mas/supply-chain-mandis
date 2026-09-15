@@ -43,15 +43,15 @@ const SEV_STYLES: Record<Severity, { badge: string; ring: string; label: string 
 
 // Permissions: who can see/act on each kind of anomaly
 const KIND_ROLES: Record<AnomalyKind, UserRole[]> = {
-  low_stock:        ['administrateur', 'manager_general', 'directeur_operations', 'responsable_operations_pays', 'responsable_regional', 'responsable_logistique'],
-  pending_payment:  ['administrateur', 'manager_general', 'directeur_operations', 'responsable_operations_pays', 'responsable_regional', 'comptable', 'responsable_ventes'],
-  late_delivery:    ['administrateur', 'manager_general', 'directeur_operations', 'responsable_operations_pays', 'responsable_regional', 'responsable_logistique', 'responsable_ventes'],
-  stale_order:      ['administrateur', 'manager_general', 'directeur_operations', 'responsable_operations_pays', 'responsable_regional', 'responsable_ventes'],
+  low_stock:        ['administrateur', 'manager_general', 'directeur_operations', 'responsable_operations_pays', 'responsable_regional', 'responsable_logistique', 'audit_controle'],
+  pending_payment:  ['administrateur', 'manager_general', 'directeur_operations', 'responsable_operations_pays', 'responsable_regional', 'comptable', 'responsable_ventes', 'audit_controle'],
+  late_delivery:    ['administrateur', 'manager_general', 'directeur_operations', 'responsable_operations_pays', 'responsable_regional', 'responsable_logistique', 'responsable_ventes', 'audit_controle'],
+  stale_order:      ['administrateur', 'manager_general', 'directeur_operations', 'responsable_operations_pays', 'responsable_regional', 'responsable_ventes', 'audit_controle'],
 };
 
-// Portée « vue globale » spécifique aux anomalies : inclut le comptable,
+// Portée « vue globale » spécifique aux anomalies : inclut le comptable et audit_controle,
 // contrairement au GLOBAL_ROLES partagé (@/lib/roles). Volontairement distinct.
-const ANOMALY_GLOBAL_VIEW_ROLES: UserRole[] = ['administrateur', 'manager_general', 'directeur_operations', 'comptable'];
+const ANOMALY_GLOBAL_VIEW_ROLES: UserRole[] = ['administrateur', 'manager_general', 'directeur_operations', 'comptable', 'audit_controle'];
 
 const stepsFor = (kind: AnomalyKind, role: UserRole, ctx: Record<string, any>): NextStep[] => {
   const steps: NextStep[] = [];

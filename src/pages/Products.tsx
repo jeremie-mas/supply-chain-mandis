@@ -97,9 +97,7 @@ const Products = () => {
   const canManageProducts = true;
 
 
-  // fetchProducts removed – product data is now provided by the useProducts hook
 
-  useEffect(() => { fetchProducts(); }, [selectedPaysId]);
 
   useEffect(() => {
     const fetchSpecialPrices = async () => {

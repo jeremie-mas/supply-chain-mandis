@@ -22,6 +22,7 @@ export const GLOBAL_ROLES: UserRole[] = [
   'administrateur',
   'manager_general',
   'directeur_operations',
+  'audit_controle',
 ];
 
 /**
@@ -80,7 +81,6 @@ export const isVoucherManager = (role: UserRole | undefined | null): boolean =>
  */
 export const NEW_WORLD_BRAND_ROLES: UserRole[] = [
   ...FIELD_PARTNER_ROLES,
-  'responsable_regional',
 ];
 
 /** Le rôle doit-il afficher l'identité visuelle New World ? */
