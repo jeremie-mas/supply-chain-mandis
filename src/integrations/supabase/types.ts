@@ -988,6 +988,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      update_order_with_items: {
+        Args: { _items: Json; _order: Json; _order_id: string }
+        Returns: number
+      }
     }
     Enums: {
       app_role:

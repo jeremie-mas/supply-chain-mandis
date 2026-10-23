@@ -2,6 +2,7 @@
 -- Les produits sont globaux ; ces rôles peuvent donc créer ou modifier le catalogue.
 
 DROP POLICY IF EXISTS "Ops manage products" ON public.products;
+DROP POLICY IF EXISTS "Sales and admins insert products" ON public.products;
 CREATE POLICY "Sales and admins insert products" ON public.products FOR INSERT TO authenticated
 WITH CHECK (
   has_role(auth.uid(), 'manager_general'::app_role)
@@ -12,6 +13,7 @@ WITH CHECK (
 );
 
 DROP POLICY IF EXISTS "Ops update products" ON public.products;
+DROP POLICY IF EXISTS "Sales and admins update products" ON public.products;
 CREATE POLICY "Sales and admins update products" ON public.products FOR UPDATE TO authenticated
 USING (
   has_role(auth.uid(), 'manager_general'::app_role)
