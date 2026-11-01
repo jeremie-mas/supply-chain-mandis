@@ -1,0 +1,16 @@
+# Environnement Python
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+
+# Configuration locale (secrets)
+.env
+
+# Bases et fichiers générés localement
+db.sqlite3
+media/
+staticfiles/
+
+# Cluster PostgreSQL local de développement
+.pgdata/
