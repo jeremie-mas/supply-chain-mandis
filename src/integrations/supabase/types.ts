@@ -10,7 +10,32 @@ export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
-    PostgrestVersion: "14.5"
+    PostgrestVersion: "14.15"
+  }
+  graphql_public: {
+    Tables: {
+      [_ in never]: never
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      graphql: {
+        Args: {
+          extensions?: Json
+          operationName?: string
+          query?: string
+          variables?: Json
+        }
+        Returns: Json
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
   }
   public: {
     Tables: {
@@ -28,6 +53,7 @@ export type Database = {
           user_name: string | null
           user_role: string | null
         }
+        ComputedFields: never
         Insert: {
           action: string
           created_at?: string
@@ -66,6 +92,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -99,6 +126,7 @@ export type Database = {
           scope_level: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           canton?: string | null
           commune?: string | null
@@ -125,6 +153,28 @@ export type Database = {
         }
         Relationships: []
       }
+      decoder_role_prices: {
+        Row: {
+          prix_carton: number
+          prix_unite: number
+          role: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          prix_carton: number
+          prix_unite: number
+          role: string
+          updated_at?: string
+        }
+        Update: {
+          prix_carton?: number
+          prix_unite?: number
+          role?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       decoders: {
         Row: {
           assigned_at: string | null
@@ -138,6 +188,7 @@ export type Database = {
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           assigned_at?: string | null
           assigned_order_id?: string | null
@@ -164,41 +215,27 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "decoders_assigned_order_id_fkey"
+            columns: ["assigned_order_id"]
+            isOneToOne: false
+            referencedRelation: "orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "decoders_pays_id_fkey"
+            columns: ["pays_id"]
+            isOneToOne: false
+            referencedRelation: "pays"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "decoders_product_id_fkey"
             columns: ["product_id"]
             isOneToOne: false
             referencedRelation: "products"
             referencedColumns: ["id"]
           },
-          {
-            foreignKeyName: "decoders_assigned_order_id_fkey"
-            columns: ["assigned_order_id"]
-            isOneToOne: false
-            referencedRelation: "orders"
-            referencedColumns: ["id"]
-          }
         ]
-      }
-      voucher_formule_prices: {
-        Row: {
-          formule: Database["public"]["Enums"]["voucher_formule"]
-          prix_achat: number
-          prix_vente: number
-          updated_at: string
-        }
-        Insert: {
-          formule: Database["public"]["Enums"]["voucher_formule"]
-          prix_achat?: number
-          prix_vente?: number
-          updated_at?: string
-        }
-        Update: {
-          formule?: Database["public"]["Enums"]["voucher_formule"]
-          prix_achat?: number
-          prix_vente?: number
-          updated_at?: string
-        }
-        Relationships: []
       }
       documents: {
         Row: {
@@ -214,6 +251,7 @@ export type Database = {
           uploaded_by: string | null
           uploaded_by_name: string | null
         }
+        ComputedFields: never
         Insert: {
           category?: string
           created_at?: string
@@ -255,6 +293,7 @@ export type Database = {
           region: string
           type: string | null
         }
+        ComputedFields: never
         Insert: {
           canton: string
           cat_type?: string | null
@@ -290,6 +329,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -319,6 +359,7 @@ export type Database = {
           type: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -352,6 +393,7 @@ export type Database = {
           unit_price: number
           voucher_formule: Database["public"]["Enums"]["voucher_formule"] | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -360,7 +402,9 @@ export type Database = {
           product_name: string
           quantity: number
           unit_price: number
-          voucher_formule?: Database["public"]["Enums"]["voucher_formule"] | null
+          voucher_formule?:
+            | Database["public"]["Enums"]["voucher_formule"]
+            | null
         }
         Update: {
           created_at?: string
@@ -370,7 +414,9 @@ export type Database = {
           product_name?: string
           quantity?: number
           unit_price?: number
-          voucher_formule?: Database["public"]["Enums"]["voucher_formule"] | null
+          voucher_formule?:
+            | Database["public"]["Enums"]["voucher_formule"]
+            | null
         }
         Relationships: [
           {
@@ -418,6 +464,9 @@ export type Database = {
           payment_validated_at: string | null
           payment_validated_by: string | null
           pays_id: string
+          shipment_transporter: string | null
+          shipped_at: string | null
+          shipped_by: string | null
           status: string
           total: number
           updated_at: string
@@ -428,6 +477,7 @@ export type Database = {
           validation_ventes_by: string | null
           validation_ventes_by_name: string | null
         }
+        ComputedFields: never
         Insert: {
           client: string
           client_type: string
@@ -456,6 +506,9 @@ export type Database = {
           payment_validated_at?: string | null
           payment_validated_by?: string | null
           pays_id: string
+          shipment_transporter?: string | null
+          shipped_at?: string | null
+          shipped_by?: string | null
           status?: string
           total?: number
           updated_at?: string
@@ -494,6 +547,9 @@ export type Database = {
           payment_validated_at?: string | null
           payment_validated_by?: string | null
           pays_id?: string
+          shipment_transporter?: string | null
+          shipped_at?: string | null
+          shipped_by?: string | null
           status?: string
           total?: number
           updated_at?: string
@@ -521,6 +577,7 @@ export type Database = {
           id: string
           nom: string
         }
+        ComputedFields: never
         Insert: {
           code: string
           devise?: string
@@ -553,6 +610,7 @@ export type Database = {
           updated_at: string
           voucher_formule: Database["public"]["Enums"]["voucher_formule"] | null
         }
+        ComputedFields: never
         Insert: {
           category: string
           colisage?: string | null
@@ -568,7 +626,9 @@ export type Database = {
           sous_type?: string | null
           unite?: string
           updated_at?: string
-          voucher_formule?: Database["public"]["Enums"]["voucher_formule"] | null
+          voucher_formule?:
+            | Database["public"]["Enums"]["voucher_formule"]
+            | null
         }
         Update: {
           category?: string
@@ -585,7 +645,9 @@ export type Database = {
           sous_type?: string | null
           unite?: string
           updated_at?: string
-          voucher_formule?: Database["public"]["Enums"]["voucher_formule"] | null
+          voucher_formule?:
+            | Database["public"]["Enums"]["voucher_formule"]
+            | null
         }
         Relationships: [
           {
@@ -612,6 +674,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           created_at?: string
@@ -660,6 +723,7 @@ export type Database = {
           seuil_min: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           entrepot?: string
           id?: string
@@ -707,6 +771,7 @@ export type Database = {
           unite: string
           user_name: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -753,7 +818,7 @@ export type Database = {
           created_by: string | null
           created_by_name: string | null
           created_by_role: string | null
-          data: Json
+          data: NonNullable<Json>
           decoder_number: string | null
           duration: string | null
           formula: string | null
@@ -776,14 +841,17 @@ export type Database = {
           validation_ventes_at: string | null
           validation_ventes_by: string | null
           validation_ventes_by_name: string | null
+          voucher_id: string | null
+          voucher_number: string | null
         }
+        ComputedFields: never
         Insert: {
           client_name: string
           created_at?: string
           created_by?: string | null
           created_by_name?: string | null
           created_by_role?: string | null
-          data?: Json
+          data?: NonNullable<Json>
           decoder_number?: string | null
           duration?: string | null
           formula?: string | null
@@ -806,6 +874,8 @@ export type Database = {
           validation_ventes_at?: string | null
           validation_ventes_by?: string | null
           validation_ventes_by_name?: string | null
+          voucher_id?: string | null
+          voucher_number?: string | null
         }
         Update: {
           client_name?: string
@@ -813,7 +883,7 @@ export type Database = {
           created_by?: string | null
           created_by_name?: string | null
           created_by_role?: string | null
-          data?: Json
+          data?: NonNullable<Json>
           decoder_number?: string | null
           duration?: string | null
           formula?: string | null
@@ -836,8 +906,18 @@ export type Database = {
           validation_ventes_at?: string | null
           validation_ventes_by?: string | null
           validation_ventes_by_name?: string | null
+          voucher_id?: string | null
+          voucher_number?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "subscriptions_voucher_id_fkey"
+            columns: ["voucher_id"]
+            isOneToOne: false
+            referencedRelation: "vouchers"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       user_roles: {
         Row: {
@@ -845,6 +925,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           role: Database["public"]["Enums"]["app_role"]
@@ -867,6 +948,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           column_key: string
           created_at?: string
@@ -887,6 +969,28 @@ export type Database = {
         }
         Relationships: []
       }
+      voucher_formule_prices: {
+        Row: {
+          formule: Database["public"]["Enums"]["voucher_formule"]
+          prix_achat: number
+          prix_vente: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          formule: Database["public"]["Enums"]["voucher_formule"]
+          prix_achat?: number
+          prix_vente?: number
+          updated_at?: string
+        }
+        Update: {
+          formule?: Database["public"]["Enums"]["voucher_formule"]
+          prix_achat?: number
+          prix_vente?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       vouchers: {
         Row: {
           assigned_at: string | null
@@ -903,6 +1007,7 @@ export type Database = {
           value: number
           voucher_number: string
         }
+        ComputedFields: never
         Insert: {
           assigned_at?: string | null
           assigned_order_id?: string | null
@@ -998,11 +1103,9 @@ export type Database = {
         | "manager_general"
         | "directeur_operations"
         | "responsable_operations_pays"
-        | "responsable_regional"
         | "responsable_ventes"
         | "comptable"
         | "responsable_logistique"
-        | "audit_controle"
         | "vendeur"
         | "client_grossiste"
         | "client_direct"
@@ -1010,6 +1113,8 @@ export type Database = {
         | "point_de_vente"
         | "commercial_terrain"
         | "boutique"
+        | "responsable_regional"
+        | "audit_controle"
       voucher_formule: "friendly" | "queen" | "king"
       voucher_status: "disponible" | "attribue" | "utilise"
     }
@@ -1027,12 +1132,12 @@ export type Tables<
   DefaultSchemaTableNameOrOptions extends
     | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -1056,11 +1161,11 @@ export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -1081,11 +1186,11 @@ export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
     | keyof DefaultSchema["Tables"]
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -1106,11 +1211,11 @@ export type Enums<
   DefaultSchemaEnumNameOrOptions extends
     | keyof DefaultSchema["Enums"]
     | { schema: keyof DatabaseWithoutInternals },
-  EnumName extends DefaultSchemaEnumNameOrOptions extends {
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaEnumNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -1123,11 +1228,11 @@ export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
     | keyof DefaultSchema["CompositeTypes"]
     | { schema: keyof DatabaseWithoutInternals },
-  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
-    : never = never,
+    : never) = never,
 > = PublicCompositeTypeNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -1137,13 +1242,15 @@ export type CompositeTypes<
     : never
 
 export const Constants = {
+  graphql_public: {
+    Enums: {},
+  },
   public: {
     Enums: {
       app_role: [
         "manager_general",
         "directeur_operations",
         "responsable_operations_pays",
-        "responsable_regional",
         "responsable_ventes",
         "comptable",
         "responsable_logistique",
@@ -1154,6 +1261,8 @@ export const Constants = {
         "point_de_vente",
         "commercial_terrain",
         "boutique",
+        "responsable_regional",
+        "audit_controle",
       ],
       voucher_formule: ["friendly", "queen", "king"],
       voucher_status: ["disponible", "attribue", "utilise"],

@@ -81,6 +81,8 @@ const Products = () => {
   const { isColumnVisible } = useViewSettings('products');
   // Use shared TanStack Query hook for products
   const { data: products = [], isLoading: loading } = useProducts();
+  const queryClient = useQueryClient();
+  const fetchProducts = () => queryClient.invalidateQueries({ queryKey: ['products'] });
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);

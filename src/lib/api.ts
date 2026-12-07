@@ -22,52 +22,46 @@ export const useProducts = () => {
 /** Hook to create a product */
 export const useCreateProduct = () => {
   const queryClient = useQueryClient();
-  return useMutation(
-    async (newProduct: TablesInsert<'products'>) => {
+  return useMutation({
+    mutationFn: async (newProduct: TablesInsert<'products'>) => {
       const { data, error } = await supabase.from('products').insert(newProduct).select().single();
       if (error) throw error;
       return data as Tables<'products'>;
     },
-    {
-      onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: ['products'] });
-      },
-    }
-  );
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['products'] });
+    },
+  });
 };
 
 /** Hook to update a product */
 export const useUpdateProduct = () => {
   const queryClient = useQueryClient();
-  return useMutation(
-    async ({ id, updates }: { id: string; updates: TablesUpdate<'products'> }) => {
+  return useMutation({
+    mutationFn: async ({ id, updates }: { id: string; updates: TablesUpdate<'products'> }) => {
       const { data, error } = await supabase.from('products').update(updates).eq('id', id).select().single();
       if (error) throw error;
       return data as Tables<'products'>;
     },
-    {
-      onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: ['products'] });
-      },
-    }
-  );
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['products'] });
+    },
+  });
 };
 
 /** Hook to delete a product */
 export const useDeleteProduct = () => {
   const queryClient = useQueryClient();
-  return useMutation(
-    async (id: string) => {
+  return useMutation({
+    mutationFn: async (id: string) => {
       const { error } = await supabase.from('products').delete().eq('id', id);
       if (error) throw error;
       return id;
     },
-    {
-      onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: ['products'] });
-      },
-    }
-  );
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['products'] });
+    },
+  });
 };
 
 // ---------- Orders ----------
@@ -94,8 +88,8 @@ export const useOrders = (selectedPaysId: string, user: any, isSelfOrderer: bool
 /** Hook to create a new order (simplified) */
 export const useCreateOrder = () => {
   const queryClient = useQueryClient();
-  return useMutation(
-    async (payload: any) => {
+  return useMutation({
+    mutationFn: async (payload: any) => {
       const { orderData, items } = payload;
       const { data: order, error } = await supabase.from('orders').insert(orderData).select().single();
       if (error) throw error;
@@ -103,10 +97,8 @@ export const useCreateOrder = () => {
       if (itemsError) throw itemsError;
       return order;
     },
-    {
-      onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: ['orders'] });
-      },
-    }
-  );
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['orders'] });
+    },
+  });
 };
