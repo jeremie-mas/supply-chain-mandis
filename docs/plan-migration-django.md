@@ -52,14 +52,14 @@ Les 25 étapes d'origine (tableaux A, B, C ci-dessous, gardés comme référence
 | Bloc | Contenu | Étapes d'origine | Est. |
 |---|---|---|---|
 | 1 | ✅ Fait (voir le détail sous le tableau) | A5 | — |
-| 2 | Front : client HTTP et types générés, connexion et profil, référentiels, permissions et paramètres | B0, B1, B2, B3 | 5 j |
+| 2 | ✅ Fait (voir le détail sous le tableau) | B0, B1, B2, B3 | — |
 | 3 | Fichiers : documents, avatars, photos de livraison et d'abonnement (upload, téléchargement authentifié, liens temporaires), backend et écrans | A6, B8 | 2,5 j |
 | 4 | Temps réel, notifications et activité, tableau de bord, rapports, recherche, assistant IA, backend et écrans | A7, A8, B9, B10 | 3–4 j |
-| 5 | Front : stock, décodeurs, vouchers, commandes, paiements, livraisons, abonnements, boutiques | B4, B5, B6, B7 | 5 j |
+| 5 | Front : stock, décodeurs, vouchers, commandes, paiements, livraisons, abonnements, boutiques. Grâce à l'API compatible du bloc 2, surtout de la vérification écran par écran et rôle par rôle | B4, B5, B6, B7 | 2–3 j |
 | 6 | Passage final des comparaisons de parité, puis retrait de Supabase du code et du dépôt (`grep -r supabase src` = 0, dossier `supabase/` supprimé, outils de comparaison retirés) | B11, A9 | 0,5 j |
 | 7 | Mise en production : configuration, déploiement, recette de tous les écrans avec chaque rôle, création des comptes (sans reprise des données Supabase) | C2, C3, C4 | 2–3 j |
 
-**Total restant : environ 18 à 20 jours** (estimations « humaines » d'origine ; le rythme réel est plus rapide).
+**Total restant : environ 11 à 13 jours** (estimations « humaines » d'origine ; le rythme réel est plus rapide).
 
 Bloc 4, choix à faire en y arrivant : le temps réel par WebSocket (Django Channels + Redis, comme Supabase) ou un rafraîchissement automatique des écrans toutes les quelques secondes (plus simple à héberger, sans Redis).
 
@@ -83,6 +83,25 @@ Bloc 4, choix à faire en y arrivant : le temps réel par WebSocket (Django Chan
 | A9 | Tests de parité | Tests par rôle et par circuit, calqués sur le comportement Supabase (qui voit quoi, qui peut faire quoi, quels effets). | 4–5 j |
 
 
+
+### Détail du bloc 2 (terminé le 2026-12-07)
+
+- **API au format PostgREST** (`backend/apps/common/postgrest.py`, `/rest/v1/<table>` et `/rest/v1/rpc/<fonction>`) :
+  Django répond aux mêmes requêtes que Supabase (filtres `eq`, `neq`, `gt(e)`, `lt(e)`, `in`, `is`, `like`,
+  `ilike`, `not`, `or`, tri, `range`, `count: 'exact'`, `.single()`, ressources imbriquées comme
+  `order_items(*, products(name))`, `insert`, `update`, `upsert` avec `onConflict`, `delete`), avec les règles
+  d'accès de A3 et la sémantique de PostgreSQL (lignes hors périmètre ignorées en UPDATE/DELETE, erreur
+  42501 à l'insertion). `profiles` et `user_roles` sont deux vues de la table `users`. RPC :
+  `get_user_profile`, `get_user_role`, `check_client_order_allowed`, `update_order_with_items`.
+- **Client du front** (`src/lib/backend.ts`) : même interface que le client Supabase (`from`, `rpc`, `auth`,
+  `functions.invoke`), construit sur `@supabase/postgrest-js`. `src/integrations/supabase/client.ts` le
+  réexporte sous le nom `supabase` : **aucune page n'a eu à changer**. Session JWT dans le localStorage,
+  renouvelée automatiquement (une seule requête partagée). Lien de réinitialisation `?uid=…&token=…` reconnu
+  (`PASSWORD_RECOVERY`). Fichiers et temps réel : remplacés par des versions inactives jusqu'aux blocs 3 et 4.
+- **Vérifié dans le navigateur** : connexion, tableau de bord, produits, paramètres (accès aux modules,
+  utilisateurs), profil, création d'un utilisateur, déconnexion, connexion avec un rôle boutique (menus et pays
+  restreints), renouvellement d'un jeton expiré : aucune requête en erreur.
+- Tests : 58 tests Django (dont 9 pour l'API PostgREST), parités RLS et métier sans écart.
 
 ### Détail du bloc 1 (terminé le 2026-12-07)
 
@@ -212,7 +231,7 @@ Aujourd'hui : 35 fichiers, 118 `supabase.from`, 12 `auth`, 12 `storage`, 6 `chan
 
 ## Total
 
-Estimation d'origine : 44 à 50 jours. Après les étapes A0 à A4, le regroupement en blocs et l'abandon de la reprise des données : **environ 18 à 20 jours restants**.
+Estimation d'origine : 44 à 50 jours. Après les étapes A0 à A4, le regroupement en blocs et l'abandon de la reprise des données : **environ 11 à 13 jours restants**.
 
 ## Points d'attention
 

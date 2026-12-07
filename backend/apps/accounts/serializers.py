@@ -29,3 +29,11 @@ class ViewSettingSerializer(SupabaseModelSerializer):
     class Meta:
         model = ViewSetting
         fields = '__all__'
+
+
+class UserRoleSerializer(SupabaseModelSerializer):
+    """user_roles : seule la colonne role se modifie."""
+    class Meta:
+        model = User
+        fields = ('id', 'role')
+        read_only_fields = ('id',)

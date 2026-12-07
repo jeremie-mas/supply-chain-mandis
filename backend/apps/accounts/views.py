@@ -11,8 +11,8 @@ from apps.common.policies import PolicyViewSet
 
 from .auth_views import USER_ADMIN_ROLES
 from .models import ModuleAccess, ViewSetting
-from .policies import ModuleAccessPolicy, UserPolicy, ViewSettingPolicy
-from .serializers import ModuleAccessSerializer, UserSerializer, ViewSettingSerializer
+from .policies import ModuleAccessPolicy, UserPolicy, UserRolePolicy, ViewSettingPolicy
+from .serializers import ModuleAccessSerializer, UserRoleSerializer, UserSerializer, ViewSettingSerializer
 
 User = get_user_model()
 
@@ -81,3 +81,11 @@ class ViewSettingViewSet(PolicyViewSet):
     queryset = ViewSetting.objects.all().order_by('role', 'module_key', 'column_key')
     filterset_fields = ('role', 'module_key', 'user_id')
     pagination_class = None
+
+
+class UserRoleViewSet(PolicyViewSet):
+    """user_roles de Supabase (lecture et changement de rôle) ; utilisé par l'API /rest/v1."""
+    policy = UserRolePolicy()
+    serializer_class = UserRoleSerializer
+    queryset = User.objects.all()
+    http_method_names = ['get', 'patch', 'head', 'options']

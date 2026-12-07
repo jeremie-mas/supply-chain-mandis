@@ -3,6 +3,8 @@ from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
 
+from apps.common.postgrest import PostgrestView, RpcView
+
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -15,6 +17,10 @@ urlpatterns = [
     path('api/v1/subscriptions/', include('apps.subscriptions.urls')),
     path('api/v1/documents/', include('apps.documents.urls')),
     path('api/v1/activity/', include('apps.activity.urls')),
+
+    # API au format PostgREST, pour le client du front (@supabase/postgrest-js)
+    path('rest/v1/rpc/<str:function>', RpcView.as_view()),
+    path('rest/v1/<str:table_name>', PostgrestView.as_view()),
 ]
 
 try:

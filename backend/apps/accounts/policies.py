@@ -57,3 +57,22 @@ class ViewSettingPolicy(Policy):
         return Q(user_id=user.pk) | role_q(user, *self.ADMINS)
 
     update = delete = insert
+
+
+class UserRolePolicy(Policy):
+    """
+    user_roles (le rôle est une colonne de users) :
+      SELECT « Users read own role »  auth.uid() = user_id
+      SELECT « Admins read all roles » manager_general, administrateur, directeur_operations,
+                                       responsable_regional, responsable_operations_pays, responsable_ventes
+      UPDATE « Admins update roles »   manager_general, administrateur
+    (INSERT et DELETE : un rôle existe tant que le compte existe ; création par /auth/admin/*.)
+    """
+    READERS = ('manager_general', 'administrateur', 'directeur_operations', 'responsable_regional',
+               'responsable_operations_pays', 'responsable_ventes')
+
+    def select(self, user):
+        return Q(pk=user.pk) | role_q(user, *self.READERS)
+
+    def update(self, user):
+        return ALL if has_role(user, 'manager_general', 'administrateur') else None
