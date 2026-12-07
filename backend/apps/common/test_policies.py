@@ -132,13 +132,13 @@ class PolicyApiTests(APITestCase):
     def test_journal_ecriture_ouverte_lecture_restreinte(self):
         client = self.as_(self.boutique)
         response = client.post('/api/v1/activity/logs/', {
-            'action': 'create', 'module': 'orders', 'pays_id': 'tg', 'user_name': 'Usurpé',
+            'action': 'create', 'module': 'manuel', 'pays_id': 'tg', 'user_name': 'Usurpé',
         }, format='json')
         self.assertEqual(response.status_code, 201, response.data)
         log = ActivityLog.objects.get(pk=response.data['id'])
         self.assertEqual((log.user_id, log.user_role), (self.boutique.pk, 'boutique'))
-        self.assertEqual(client.get('/api/v1/activity/logs/').data['count'], 0)
-        self.assertEqual(self.as_(self.rop_tg).get('/api/v1/activity/logs/').data['count'], 1)
+        self.assertEqual(client.get('/api/v1/activity/logs/?module=manuel').data['count'], 0)
+        self.assertEqual(self.as_(self.rop_tg).get('/api/v1/activity/logs/?module=manuel').data['count'], 1)
 
     # ---- utilisateurs et décodeurs
 

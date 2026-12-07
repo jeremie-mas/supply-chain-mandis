@@ -13,14 +13,12 @@ AFTER UPDATE (ordre alphabétique des triggers PostgreSQL)
   sell_decoders_on_order_validated  en_livraison → cartons de décodeurs vendus
   on_order_validated                validee_ventes → sorties de stock « Commande validée … »
 
-Les notifications et le journal d'audit des autres triggers arrivent à l'étape A5.
+Journal d'audit et notifications : apps/activity/effects.py.
 Limite : `Order.objects.filter(...).update(...)` contourne ces effets (comme il contourne
 `save()`) ; le code métier passe toujours par `save()`.
 """
 from collections import OrderedDict
 
-from django.db.models import F, Value
-from django.db.models.functions import Greatest
 from django.utils import timezone
 
 PRE_PAYMENT_STATUSES = ('en_attente', 'validee', 'validee_do', 'validee_ventes')
@@ -34,14 +32,25 @@ def before_update(old, new):
         new.payment_validated_at = new.payment_validated_at or timezone.now()
 
 
+def after_insert(order):
+    from apps.activity import effects
+    effects.order_inserted(order)
+
+
 def after_update(old, new):
+    """Triggers AFTER UPDATE de orders, dans l'ordre alphabétique de PostgreSQL."""
+    from apps.activity import effects
+
     entered = lambda status: new.status == status and old.status != status  # noqa: E731
     if entered('en_livraison'):
-        allocate_vouchers(new)
-        stock_out(new, 'Commande expédiée ')
-        sell_decoders(new)
+        allocate_vouchers(new)                     # trg_allocate_vouchers_on_expedition
+    effects.audit_order_updated(old, new)          # trg_audit_orders
+    effects.notify_order_updated(old, new)         # trg_notify_*
+    if entered('en_livraison'):
+        stock_out(new, 'Commande expédiée ')       # trg_on_order_expedited
+        sell_decoders(new)                         # trg_sell_decoders_on_order_validated
     if entered('validee_ventes'):
-        stock_out(new, 'Commande validée ')
+        stock_out(new, 'Commande validée ')        # trigger_order_validated
 
 
 def _items_with_product(order):
@@ -67,10 +76,11 @@ def stock_out(order, reason_prefix):
     per_product = {}
     for item in items:
         per_product[item.product_id] = per_product.get(item.product_id, 0) + item.quantity
+    # save() ligne par ligne : déclenche l'audit du stock et l'alerte stock bas, comme en SQL
     for product_id, quantity in per_product.items():
-        Stock.objects.filter(product_id=product_id, pays_id=order.pays_id).update(
-            quantite=Greatest(F('quantite') - quantity, Value(0)), updated_at=timezone.now(),
-        )
+        for stock in Stock.objects.select_for_update().filter(product_id=product_id, pays_id=order.pays_id):
+            stock.quantite = max(0, stock.quantite - quantity)
+            stock.save()
 
 
 def sell_decoders(order):

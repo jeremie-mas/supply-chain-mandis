@@ -127,14 +127,15 @@ def update_order_with_items(user, order_id, order_data, items):
             raise OrderRpcError("Vous n'êtes pas autorisé à modifier les articles de cette commande.")
         deletable.delete()
 
-        created = OrderItem.objects.bulk_create([
-            OrderItem(
+        # create() ligne par ligne : déclenche l'audit des lignes (trigger audit_order_items)
+        created = [
+            OrderItem.objects.create(
                 order=order, product_id=i.get('product_id') or None, product_name=i.get('product_name'),
                 quantity=_int(i['quantity']), unit_price=int(Decimal(str(i['unit_price']))),
                 voucher_formule=i.get('voucher_formule') or None,
             )
             for i in items
-        ])
+        ]
         allowed = item_policy.scope(user, 'insert', OrderItem.objects.filter(pk__in=[c.pk for c in created])).count()
         if allowed != len(created):
             raise OrderRpcError('new row violates row-level security policy for table "order_items"')

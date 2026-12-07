@@ -226,6 +226,11 @@ class Command(BaseCommand):
     # ------------------------------------------------------------------ chargement
 
     def load_django(self, users, rows):
+        from apps.activity.effects import suspended
+        with suspended():  # comme le chargement PostgreSQL, sans triggers
+            self._load_django(users, rows)
+
+    def _load_django(self, users, rows):
         for row in users.values():
             User.objects.create(id=row['id'], email=row['email'], role=row['role'], pays_id=row['pays_id'])
         for table, table_rows in rows.items():

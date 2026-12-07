@@ -98,13 +98,16 @@ class Order(models.Model):
     def save(self, *args, **kwargs):
         if not self.order_number:
             self.order_number = generate_order_number(self.pays_id)
+        from . import triggers
         if self._state.adding:
-            super().save(*args, **kwargs)
+            with transaction.atomic():
+                super().save(*args, **kwargs)
+                triggers.after_insert(self)
             return
         # Modification : effets des triggers Supabase (voir triggers.py)
-        from . import triggers
         with transaction.atomic():
-            old = Order.objects.select_for_update().filter(pk=self.pk).only('status', 'payment_status').first()
+            # Ligne complète : un champ différé serait relu après l'enregistrement (nouvelle valeur)
+            old = Order.objects.select_for_update().filter(pk=self.pk).first()
             if old is None:
                 super().save(*args, **kwargs)
                 return

@@ -51,7 +51,7 @@ Les 25 étapes d'origine (tableaux A, B, C ci-dessous, gardés comme référence
 
 | Bloc | Contenu | Étapes d'origine | Est. |
 |---|---|---|---|
-| 1 | Notifications (11), journal d'audit automatique (6 tables), alerte stock bas, notification de nouvel utilisateur | A5 | 2 j |
+| 1 | ✅ Fait (voir le détail sous le tableau) | A5 | — |
 | 2 | Front : client HTTP et types générés, connexion et profil, référentiels, permissions et paramètres | B0, B1, B2, B3 | 5 j |
 | 3 | Fichiers : documents, avatars, photos de livraison et d'abonnement (upload, téléchargement authentifié, liens temporaires), backend et écrans | A6, B8 | 2,5 j |
 | 4 | Temps réel, notifications et activité, tableau de bord, rapports, recherche, assistant IA, backend et écrans | A7, A8, B9, B10 | 3–4 j |
@@ -59,7 +59,7 @@ Les 25 étapes d'origine (tableaux A, B, C ci-dessous, gardés comme référence
 | 6 | Passage final des comparaisons de parité, puis retrait de Supabase du code et du dépôt (`grep -r supabase src` = 0, dossier `supabase/` supprimé, outils de comparaison retirés) | B11, A9 | 0,5 j |
 | 7 | Mise en production : configuration, déploiement, recette de tous les écrans avec chaque rôle, création des comptes (sans reprise des données Supabase) | C2, C3, C4 | 2–3 j |
 
-**Total restant : environ 20 à 22 jours** (estimations « humaines » d'origine ; le rythme réel est plus rapide).
+**Total restant : environ 18 à 20 jours** (estimations « humaines » d'origine ; le rythme réel est plus rapide).
 
 Bloc 4, choix à faire en y arrivant : le temps réel par WebSocket (Django Channels + Redis, comme Supabase) ou un rafraîchissement automatique des écrans toutes les quelques secondes (plus simple à héberger, sans Redis).
 
@@ -83,6 +83,22 @@ Bloc 4, choix à faire en y arrivant : le temps réel par WebSocket (Django Chan
 | A9 | Tests de parité | Tests par rôle et par circuit, calqués sur le comportement Supabase (qui voit quoi, qui peut faire quoi, quels effets). | 4–5 j |
 
 
+
+### Détail du bloc 1 (terminé le 2026-12-07)
+
+- **Notifications et journal d'audit automatiques** (`apps/activity/effects.py`) : les 11 triggers
+  `notify_*`, les 6 triggers `audit_*` et `log_activity()`, avec les mêmes textes, les mêmes destinataires
+  et le même ordre que PostgreSQL. Branchés sur les modèles (`apps/activity/signals.py`, et `Order.save()`
+  pour les commandes).
+- **Auteur des entrées du journal** : l'utilisateur connecté de la requête (middleware
+  `CurrentRequestMiddleware`, équivalent d'`auth.uid()`), sinon « Système ».
+- **Parité vérifiée** : `check_business_parity` compare désormais 35 scénarios sur 11 tables, dont toutes
+  les notifications et tout le journal : aucun écart. Des sabotages volontaires (texte, destinataires,
+  condition d'alerte) sont détectés.
+- **Écart voulu** : les comptes désactivés ne reçoivent plus de notifications (côté Supabase, un compte
+  supprimé n'a plus de rôle).
+- Comme pour tout effet branché sur les modèles, `QuerySet.update()` et `bulk_create()` ne déclenchent rien :
+  le code métier passe par `save()`.
 
 ### Détail de l'étape A1 (terminée le 2026-12-07)
 
@@ -196,7 +212,7 @@ Aujourd'hui : 35 fichiers, 118 `supabase.from`, 12 `auth`, 12 `storage`, 6 `chan
 
 ## Total
 
-Estimation d'origine : 44 à 50 jours. Après les étapes A0 à A4, le regroupement en blocs et l'abandon de la reprise des données : **environ 20 à 22 jours restants**.
+Estimation d'origine : 44 à 50 jours. Après les étapes A0 à A4, le regroupement en blocs et l'abandon de la reprise des données : **environ 18 à 20 jours restants**.
 
 ## Points d'attention
 
