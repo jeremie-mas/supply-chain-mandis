@@ -20,11 +20,13 @@ Découlent de l'objectif « fonctionner comme Supabase » :
 | Abonnements | Le modèle Django est remplacé par la « demande terrain » de Supabase (photo, double validation, voucher) |
 | Paiements et livraisons | Portés par la commande, comme Supabase. Les modèles Django `Payment`, `Expedition`, `Delivery` et `DeliveryIssue` sont supprimés (étape A1) pour éviter deux sources de vérité |
 
-Restent à trancher : **l'hébergement en production** de PostgreSQL, des fichiers (S3/MinIO ou disque) et de Redis (nécessaire pour Channels), ainsi que le **fournisseur d'emails** (SMTP) pour la réinitialisation de mot de passe et les invitations.
+Emails (réinitialisation de mot de passe, invitations) : **Brevo** (SMTP `smtp-relay.brevo.com`), décidé le 2026-12-07.
 
-## ⚠️ Prérequis urgent
+Restent à trancher : **l'hébergement en production** de PostgreSQL et des fichiers (S3/MinIO ou disque), et le **mode de temps réel** (voir le bloc 3 : WebSocket avec Redis, ou rafraîchissement automatique sans serveur supplémentaire).
 
-Le projet Supabase distant est **inactif** (« Project must be active and healthy » lors de la génération des types, le 2026-12-07). Les données réelles (utilisateurs, commandes, fichiers) ne pourront être migrées que s'il est réactivé. **Réactive-le depuis le tableau de bord Supabase**, puis fais une sauvegarde complète (`supabase db dump` + export des 3 buckets) : une pause prolongée peut rendre la restauration impossible.
+## Prérequis
+
+Le projet Supabase distant a été **réactivé** le 2026-12-07. Pour la migration des données (bloc 7), il faudra son mot de passe de base de données ; d'ici là, faire une sauvegarde complète (`supabase db dump` + export des 3 buckets), car une nouvelle mise en pause prolongée peut rendre la restauration impossible.
 
 ## Principes
 
@@ -36,9 +38,34 @@ Le projet Supabase distant est **inactif** (« Project must be active and health
 
 ---
 
+## Reste à faire : 7 blocs (plan resserré le 2026-12-07)
+
+Les 25 étapes d'origine (tableaux A, B, C ci-dessous, gardés comme référence) sont regroupées pour avancer plus vite :
+
+- A0 à A4 sont **faites**.
+- **A9** (tests de parité) n'est plus une étape à part : chaque bloc livre ses tests, et les comparaisons automatiques avec Supabase (`check_rls_parity`, `check_business_parity`) sont relancées à chaque bloc.
+- **A8** est déjà couverte pour l'essentiel (filtres, recherche, opérations groupées) ; les calculs du tableau de bord et des rapports se font avec leurs écrans (bloc 4).
+- Le socle du front (client HTTP, connexion, référentiels, paramètres) passe en bloc 2 ; ensuite chaque fonctionnalité backend est livrée **avec son écran**, au lieu d'attendre toute la partie B. Le front branché sur Django reste sur la branche `migration-django` jusqu'au jour J (principe 2).
+
+| Bloc | Contenu | Étapes d'origine | Est. |
+|---|---|---|---|
+| 1 | Notifications (11), journal d'audit automatique (6 tables), alerte stock bas, notification de nouvel utilisateur | A5 | 2 j |
+| 2 | Front : client HTTP et types générés, connexion et profil, référentiels, permissions et paramètres | B0, B1, B2, B3 | 5 j |
+| 3 | Fichiers : documents, avatars, photos de livraison et d'abonnement (upload, téléchargement authentifié, liens temporaires), backend et écrans | A6, B8 | 2,5 j |
+| 4 | Temps réel, notifications et activité, tableau de bord, rapports, recherche, assistant IA, backend et écrans | A7, A8, B9, B10 | 3–4 j |
+| 5 | Front : stock, décodeurs, vouchers, commandes, paiements, livraisons, abonnements, boutiques | B4, B5, B6, B7 | 5 j |
+| 6 | Retrait de Supabase du code (`grep -r supabase src` = 0) et passage final des comparaisons de parité | B11, A9 | 0,5 j |
+| 7 | Migration des données, répétition à blanc, mise en production, jour J | C1, C2, C3, C4 | 4–5 j |
+
+**Total restant : environ 22 à 24 jours** (estimations « humaines » d'origine ; le rythme réel est plus rapide).
+
+Bloc 4, choix à faire en y arrivant : le temps réel par WebSocket (Django Channels + Redis, comme Supabase) ou un rafraîchissement automatique des écrans toutes les quelques secondes (plus simple à héberger, sans Redis).
+
+---
+
 ## Partie A — Backend Django
 
-État au 2026-12-07 : **étapes A0 à A3 terminées**. Les étapes A4 à A9 restent à faire.
+État au 2026-12-07 : **étapes A0 à A4 terminées**. La suite est organisée en blocs (voir ci-dessus).
 
 | # | Étape | Contenu | Est. |
 |---|---|---|---|
@@ -53,7 +80,7 @@ Le projet Supabase distant est **inactif** (« Project must be active and health
 | A8 | API pour le front | Filtres utilisés par le front (pays, statut, dates, créateur), recherche globale, endpoints d'agrégation pour tableau de bord et rapports (la pagination à 20 casserait les calculs actuels). | 1–2 j |
 | A9 | Tests de parité | Tests par rôle et par circuit, calqués sur le comportement Supabase (qui voit quoi, qui peut faire quoi, quels effets). | 4–5 j |
 
-**Sous-total backend : ~19–22 jours restants.**
+
 
 ### Détail de l'étape A1 (terminée le 2026-12-07)
 
@@ -167,10 +194,10 @@ Aujourd'hui : 35 fichiers, 118 `supabase.from`, 12 `auth`, 12 `storage`, 6 `chan
 
 ## Total
 
-**Environ 44 à 50 jours de développement.** L'ordre conseillé est A1 → A2 → A3 → A4 → A5 → A6 → A7 → A8, avec B0–B1 dès que A2 est fini (pour tester l'auth de bout en bout) et A9 au fil de l'eau (chaque étape livre ses tests).
+Estimation d'origine : 44 à 50 jours. Après les étapes A0 à A4 et le regroupement en blocs : **environ 22 à 24 jours restants**.
 
 ## Points d'attention
 
-- **Travail en cours dans `Orders.tsx`** (modification et annulation de commande, non commité) : il s'appuie sur la RPC Supabase `update_order_with_items`. Il faudra son équivalent Django (A4) avant de le porter (B5).
+- **Travail en cours dans `Orders.tsx`** (modification et annulation de commande, non commité) : il s'appuie sur la RPC Supabase `update_order_with_items`, dont l'équivalent Django existe depuis A4 (`POST /api/v1/orders/orders/<id>/update-with-items/`). Il sera porté au bloc 5.
 - **Les règles métier sont aujourd'hui côté base** (triggers, RLS). Les recopier fidèlement est le cœur du travail : la moindre omission ouvre une faille (ex. un rôle qui voit les commandes d'un autre pays).
 - **Ne pas brancher le front par morceaux en production.** Les sessions Supabase et les JWT Django ne sont pas compatibles : une page Django et une page Supabase ne peuvent pas coexister pour un même utilisateur connecté.
