@@ -38,13 +38,13 @@ Le projet Supabase distant est **inactif** (« Project must be active and health
 
 ## Partie A — Backend Django
 
-État au 2026-12-07 : **étapes A0 et A1 terminées**. Les étapes A2 à A9 restent à faire.
+État au 2026-12-07 : **étapes A0, A1 et A2 terminées**. Les étapes A3 à A9 restent à faire.
 
 | # | Étape | Contenu | Est. |
 |---|---|---|---|
 | A0 | Socle | ✅ Fait | — |
 | A1 | Modèle de données | ✅ Fait (voir le détail sous le tableau) | — |
-| A2 | Auth & utilisateurs | Login email, refresh, déconnexion (blacklist), inscription sans rôle restreint, reset mot de passe par email, changement mot de passe/email, invitation et création par l'admin (équivalents des 3 edge functions `admin-*`), hasher bcrypt. | 2 j |
+| A2 | Auth & utilisateurs | ✅ Fait (voir le détail sous le tableau) | — |
 | A3 | Permissions | Traduire **chaque policy RLS** en permission DRF + filtrage des querysets (pays, rôle, propriétaire). Endpoints `module_access` et `view_settings` avec données par défaut. Permission gestionnaire de vouchers. | 3 j |
 | A4 | Circuits métier | Validation DO → Ventes, soumission/validation/refus du paiement, avance automatique après paiement, expédition, livraison et confirmation client, **modification atomique** (`update_order_with_items`), annulation avec motif, contrôle quotas (`check_client_order_allowed`), demandes d'abonnement terrain, import/attribution vouchers et décodeurs. | 5–6 j |
 | A5 | Effets automatiques | Les 11 notifications, l'audit automatique sur 6 tables, l'alerte stock bas, les mouvements de stock, la vente des décodeurs et l'attribution des vouchers. Dans une couche `services.py`, appelée par les vues. | 3 j |
@@ -53,7 +53,7 @@ Le projet Supabase distant est **inactif** (« Project must be active and health
 | A8 | API pour le front | Filtres utilisés par le front (pays, statut, dates, créateur), recherche globale, endpoints d'agrégation pour tableau de bord et rapports (la pagination à 20 casserait les calculs actuels). | 1–2 j |
 | A9 | Tests de parité | Tests par rôle et par circuit, calqués sur le comportement Supabase (qui voit quoi, qui peut faire quoi, quels effets). | 4–5 j |
 
-**Sous-total backend : ~24–27 jours restants.**
+**Sous-total backend : ~22–25 jours restants.**
 
 ### Détail de l'étape A1 (terminée le 2026-12-07)
 
@@ -62,6 +62,27 @@ Le projet Supabase distant est **inactif** (« Project must be active and health
 - **Applications** : `accounts` (utilisateurs, `module_access`, `view_settings`), `catalog` (pays, produits, prix vouchers et décodeurs, localités, zones commerciales, accès produits client), `inventory` (stock, mouvements, décodeurs), `orders` (commandes, lignes, vouchers), `subscriptions`, `documents`, `activity` (journal, notifications). Les applications `deliveries` et `payments` sont supprimées, ainsi que `orders/services.py` (logique à réécrire en A4 à partir des triggers Supabase).
 - **API** : CRUD sur chaque table sous `/api/v1/…`. Les champs portent les noms Supabase (`pays_id`, `product_id`, `order_items` imbriqués…). Les règles d'accès restent provisoires jusqu'à A3.
 - **Migrations Django** repartant de zéro, `seed_data` réécrit (pays, 3 produits, prix, accès modules, administrateur) et 6 tests d'API (`apps/common/tests.py`).
+
+### Détail de l'étape A2 (terminée le 2026-12-07)
+
+| Supabase (front) | Django |
+|---|---|
+| `auth.signInWithPassword` | `POST /api/v1/auth/token/` (renvoie aussi le profil) |
+| refresh automatique de session | `POST /api/v1/auth/token/refresh/` (rotation, ancien jeton invalidé) |
+| `auth.signOut` | `POST /api/v1/auth/logout/` (jeton de rafraîchissement mis en liste noire) |
+| `auth.signUp` + trigger `handle_new_user` | `POST /api/v1/auth/register/` (toujours `client_direct`) |
+| `auth.resetPasswordForEmail` | `POST /api/v1/auth/password/reset/` (email avec lien vers `/reset-password`) |
+| page `/reset-password` | `POST /api/v1/auth/password/reset/confirm/` (lien à usage unique, 24 h) |
+| `auth.updateUser({ password })` | `POST /api/v1/auth/me/password/` |
+| `get_user_profile`, `get_user_role` | `GET /api/v1/auth/me/` |
+| edge functions `admin-create-user`, `admin-invite-user`, `admin-update-user` | `POST /api/v1/auth/admin/create-user/`, `invite-user/`, `update-user/` (mêmes corps JSON et réponses) |
+
+- Jeton d'accès de 1 h comme Supabase. Un compte désactivé ne peut plus se connecter et ses jetons sont refusés immédiatement.
+- Mots de passe Supabase (bcrypt) reconnus tels quels et convertis à la première connexion (`accounts/passwords.py`, utilisé à l'étape C1).
+- Règles reprises de Supabase : 6 caractères minimum, emails en minuscules. Gestion des comptes réservée à administrateur, manager général et directeur des opérations.
+- Limitation de débit sur la connexion, l'inscription et la réinitialisation. Un utilisateur ne peut pas modifier lui-même son rôle, son statut, son pays ni son email.
+- Emails affichés dans la console en développement ; SMTP via `EMAIL_HOST` (voir `.env.example`).
+- 18 tests (`apps/accounts/tests.py`).
 
 ---
 

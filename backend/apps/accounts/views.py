@@ -3,27 +3,16 @@ Vues comptes. Les règles d'accès fines (reprises des policies RLS Supabase) ar
 l'étape A3 ; ici, les règles grossières existantes sont conservées.
 """
 from django.contrib.auth import get_user_model
-from rest_framework import generics, permissions, status, viewsets
+from rest_framework import permissions, status, viewsets
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import GLOBAL_ROLES, ModuleAccess, ViewSetting
+from .auth_views import USER_ADMIN_ROLES, IsUserAdmin
+from .models import ModuleAccess, ViewSetting
 from .permissions import IsAuthenticatedWithRole, IsGlobalRole, get_country_filtered_queryset
-from .serializers import (
-    ModuleAccessSerializer,
-    UserRegisterSerializer,
-    UserSerializer,
-    ViewSettingSerializer,
-)
+from .serializers import ModuleAccessSerializer, UserSerializer, ViewSettingSerializer
 
 User = get_user_model()
-
-
-class RegisterView(generics.CreateAPIView):
-    """Inscription publique — rôles administratifs bloqués par le serializer."""
-    queryset = User.objects.all()
-    serializer_class = UserRegisterSerializer
-    permission_classes = [permissions.AllowAny]
 
 
 class MeView(APIView):
@@ -35,10 +24,11 @@ class MeView(APIView):
 
     def patch(self, request):
         data = request.data.copy()
-        # Un utilisateur ne change ni son rôle ni son statut lui-même
-        if request.user.role not in GLOBAL_ROLES:
-            data.pop('role', None)
-            data.pop('is_active', None)
+        # Un utilisateur ne change lui-même ni son rôle, ni son statut, ni son pays (qui
+        # détermine les données qu'il voit), ni son email (identifiant de connexion).
+        if request.user.role not in USER_ADMIN_ROLES:
+            for field in ('role', 'is_active', 'pays_id', 'email'):
+                data.pop(field, None)
         serializer = UserSerializer(request.user, data=data, partial=True)
         if serializer.is_valid():
             serializer.save()
@@ -50,14 +40,14 @@ class UserViewSet(viewsets.ModelViewSet):
     """
     Gestion des utilisateurs.
     - Lecture : rôles globaux + rôles pays (voient leur pays)
-    - Écriture : rôles globaux uniquement
+    - Écriture : administrateur, manager général, directeur des opérations
     """
     serializer_class = UserSerializer
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticatedWithRole()]
-        return [IsGlobalRole()]
+        return [IsUserAdmin()]
 
     def get_queryset(self):
         qs = User.objects.all().order_by('-created_at')

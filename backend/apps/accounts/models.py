@@ -59,7 +59,8 @@ class UserManager(BaseUserManager):
     def create_user(self, email, password=None, **extra_fields):
         if not email:
             raise ValueError("L'adresse email est obligatoire")
-        email = self.normalize_email(email)
+        # Comme Supabase Auth : emails stockés en minuscules (la connexion les compare ainsi)
+        email = self.normalize_email(email).strip().lower()
         user = self.model(email=email, **extra_fields)
         user.set_password(password)
         user.save(using=self._db)
