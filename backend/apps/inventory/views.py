@@ -1,50 +1,36 @@
 """
-Stock, mouvements et décodeurs. Règles d'accès provisoires (étape A3 à venir).
+Stock, mouvements et décodeurs. Règles d'accès : inventory/policies.py (RLS Supabase).
 """
-from rest_framework import viewsets
-
-from apps.accounts.permissions import (
-    IsAuthenticatedWithRole,
-    IsCountryScopedOrAbove,
-    get_country_filtered_queryset,
-)
+from apps.common.policies import PolicyViewSet
 
 from .models import Decoder, Stock, StockMovement
+from .policies import DecoderPolicy, StockMovementPolicy, StockPolicy
 from .serializers import DecoderSerializer, StockMovementSerializer, StockSerializer
 
 
-class CountryScopedViewSet(viewsets.ModelViewSet):
-    """Lecture : tout utilisateur connecté (filtré par pays). Écriture : rôles pays et globaux."""
-    model = None
-
-    def get_permissions(self):
-        if self.action in ('list', 'retrieve'):
-            return [IsAuthenticatedWithRole()]
-        return [IsCountryScopedOrAbove()]
-
-    def get_queryset(self):
-        return get_country_filtered_queryset(self.model.objects.all(), self.request.user)
-
-
-class StockViewSet(CountryScopedViewSet):
-    model = Stock
+class StockViewSet(PolicyViewSet):
+    policy = StockPolicy()
     serializer_class = StockSerializer
+    queryset = Stock.objects.all()
     filterset_fields = ('pays_id', 'product_id')
     pagination_class = None
 
 
-class StockMovementViewSet(CountryScopedViewSet):
-    model = StockMovement
+class StockMovementViewSet(PolicyViewSet):
+    policy = StockMovementPolicy()
     serializer_class = StockMovementSerializer
+    queryset = StockMovement.objects.all()
     filterset_fields = ('pays_id', 'product_id', 'type')
 
     def perform_create(self, serializer):
-        user = self.request.user
-        serializer.save(user_name=serializer.validated_data.get('user_name') or user.full_name)
+        if not serializer.validated_data.get('user_name'):
+            serializer.validated_data['user_name'] = self.request.user.full_name
+        super().perform_create(serializer)
 
 
-class DecoderViewSet(CountryScopedViewSet):
-    model = Decoder
+class DecoderViewSet(PolicyViewSet):
+    policy = DecoderPolicy()
     serializer_class = DecoderSerializer
+    queryset = Decoder.objects.all().order_by('-created_at')
     filterset_fields = ('pays_id', 'product_id', 'status', 'carton_no', 'assigned_order_id')
     search_fields = ('serial_number', 'carton_no')

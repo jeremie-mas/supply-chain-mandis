@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     'django_filters',
 
     # Local apps
+    'apps.common',
     'apps.accounts',
     'apps.catalog',
     'apps.inventory',

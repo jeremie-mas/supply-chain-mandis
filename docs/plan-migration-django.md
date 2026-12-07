@@ -38,14 +38,14 @@ Le projet Supabase distant est **inactif** (« Project must be active and health
 
 ## Partie A — Backend Django
 
-État au 2026-12-07 : **étapes A0, A1 et A2 terminées**. Les étapes A3 à A9 restent à faire.
+État au 2026-12-07 : **étapes A0 à A3 terminées**. Les étapes A4 à A9 restent à faire.
 
 | # | Étape | Contenu | Est. |
 |---|---|---|---|
 | A0 | Socle | ✅ Fait | — |
 | A1 | Modèle de données | ✅ Fait (voir le détail sous le tableau) | — |
 | A2 | Auth & utilisateurs | ✅ Fait (voir le détail sous le tableau) | — |
-| A3 | Permissions | Traduire **chaque policy RLS** en permission DRF + filtrage des querysets (pays, rôle, propriétaire). Endpoints `module_access` et `view_settings` avec données par défaut. Permission gestionnaire de vouchers. | 3 j |
+| A3 | Permissions | ✅ Fait (voir le détail sous le tableau) | — |
 | A4 | Circuits métier | Validation DO → Ventes, soumission/validation/refus du paiement, avance automatique après paiement, expédition, livraison et confirmation client, **modification atomique** (`update_order_with_items`), annulation avec motif, contrôle quotas (`check_client_order_allowed`), demandes d'abonnement terrain, import/attribution vouchers et décodeurs. | 5–6 j |
 | A5 | Effets automatiques | Les 11 notifications, l'audit automatique sur 6 tables, l'alerte stock bas, les mouvements de stock, la vente des décodeurs et l'attribution des vouchers. Dans une couche `services.py`, appelée par les vues. | 3 j |
 | A6 | Fichiers | Documents, avatars, photos d'abonnement ; upload, téléchargement authentifié, URL signées ; `django-storages` pour la production. | 2 j |
@@ -53,7 +53,7 @@ Le projet Supabase distant est **inactif** (« Project must be active and health
 | A8 | API pour le front | Filtres utilisés par le front (pays, statut, dates, créateur), recherche globale, endpoints d'agrégation pour tableau de bord et rapports (la pagination à 20 casserait les calculs actuels). | 1–2 j |
 | A9 | Tests de parité | Tests par rôle et par circuit, calqués sur le comportement Supabase (qui voit quoi, qui peut faire quoi, quels effets). | 4–5 j |
 
-**Sous-total backend : ~22–25 jours restants.**
+**Sous-total backend : ~19–22 jours restants.**
 
 ### Détail de l'étape A1 (terminée le 2026-12-07)
 
@@ -83,6 +83,22 @@ Le projet Supabase distant est **inactif** (« Project must be active and health
 - Limitation de débit sur la connexion, l'inscription et la réinitialisation. Un utilisateur ne peut pas modifier lui-même son rôle, son statut, son pays ni son email.
 - Emails affichés dans la console en développement ; SMTP via `EMAIL_HOST` (voir `.env.example`).
 - 18 tests (`apps/accounts/tests.py`).
+
+### Détail de l'étape A3 (terminée le 2026-12-07)
+
+- **Référence exacte** : `manage.py replay_supabase` rejoue les 40 migrations Supabase dans une base PostgreSQL locale (`supabase_replay`), sans erreur : 72 policies, 31 fonctions, 32 triggers.
+- **Traduction** : chaque table a sa policy Django (`apps/*/policies.py`), avec les mêmes conditions que la RLS pour la lecture, la création, la modification et la suppression. Comme PostgreSQL, la ligne est revérifiée après écriture (ex. un responsable pays ne peut pas déplacer une commande vers un autre pays). Les lignes invisibles renvoient 404, les écritures refusées 403.
+- **Preuve de parité** : `manage.py check_rls_parity` charge les mêmes données dans Django et dans PostgreSQL (17 utilisateurs couvrant les 15 rôles, 20 tables), puis compare chaque action : **2 380 vérifications, aucun écart**. Un écart volontaire est bien détecté.
+- 12 tests d'API supplémentaires (`apps/common/test_policies.py`), 36 au total.
+
+**Écarts volontaires avec Supabase :**
+- Un utilisateur ne peut pas modifier lui-même son pays, son rôle, son statut ni son email (Supabase le permettait sur `profiles`, ce qui pouvait élargir les données visibles).
+- `view_settings` : les réglages par utilisateur fonctionnent. Dans Supabase, l'ancienne unicité (rôle, module, colonne) n'a jamais été supprimée et empêche ces surcharges.
+
+**Particularités de Supabase reproduites telles quelles (à confirmer avec toi) :**
+- `administrateur` ne lit pas le journal d'activité, ne supprime ni produits ni documents, et ne crée ni ne modifie de pays.
+- Aucune policy n'autorise l'écriture dans `decoder_role_prices` : l'enregistrement des prix décodeurs depuis Paramètres échoue, sauf si la base réelle a été modifiée depuis le tableau de bord.
+- Ces règles viennent des migrations. Si des policies ont été changées directement dans le tableau de bord Supabase, elles ne sont pas prises en compte ; à vérifier lors de la migration des données (C1).
 
 ---
 

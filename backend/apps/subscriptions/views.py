@@ -1,30 +1,22 @@
 """
-Demandes d'abonnement terrain. Règles d'accès provisoires (A3) ; le circuit de double
-validation et ses notifications arrivent à l'étape A4.
+Demandes d'abonnement terrain. Règles d'accès : subscriptions/policies.py (RLS Supabase).
+Le circuit de double validation et ses notifications arrivent à l'étape A4.
 """
-from rest_framework import viewsets
-
-from apps.accounts.permissions import COUNTRY_SCOPED_ROLES, GLOBAL_ROLES, IsAuthenticatedWithRole
+from apps.common.policies import PolicyViewSet
 
 from .models import Subscription
+from .policies import SubscriptionPolicy
 from .serializers import SubscriptionSerializer
 
 
-class SubscriptionViewSet(viewsets.ModelViewSet):
+class SubscriptionViewSet(PolicyViewSet):
+    policy = SubscriptionPolicy()
     serializer_class = SubscriptionSerializer
-    permission_classes = [IsAuthenticatedWithRole]
+    queryset = Subscription.objects.all()
+    http_method_names = ['get', 'post', 'patch', 'put', 'head', 'options']  # pas de DELETE (RLS)
     filterset_fields = ('pays_id', 'status', 'kind', 'created_by')
     search_fields = ('client_name', 'decoder_number', 'voucher_number')
 
-    def get_queryset(self):
+    def create_overrides(self):
         user = self.request.user
-        qs = Subscription.objects.all()
-        if user.role in GLOBAL_ROLES:
-            return qs
-        if user.role in COUNTRY_SCOPED_ROLES:
-            return qs.filter(pays_id=user.pays_id) if user.pays_id else qs.none()
-        return qs.filter(created_by=user.id)
-
-    def perform_create(self, serializer):
-        user = self.request.user
-        serializer.save(created_by=user.id, created_by_name=user.full_name, created_by_role=user.role)
+        return {'created_by': user.pk, 'created_by_name': user.full_name, 'created_by_role': user.role}
