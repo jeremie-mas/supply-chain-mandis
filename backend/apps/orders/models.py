@@ -7,7 +7,7 @@ le paiement (soumission puis validation) et la livraison (expédition puis confi
 import uuid
 
 from django.conf import settings
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 
 from apps.catalog.models import VOUCHER_FORMULE_CHOICES, Pays, Product
@@ -98,7 +98,21 @@ class Order(models.Model):
     def save(self, *args, **kwargs):
         if not self.order_number:
             self.order_number = generate_order_number(self.pays_id)
-        super().save(*args, **kwargs)
+        if self._state.adding:
+            super().save(*args, **kwargs)
+            return
+        # Modification : effets des triggers Supabase (voir triggers.py)
+        from . import triggers
+        with transaction.atomic():
+            old = Order.objects.select_for_update().filter(pk=self.pk).only('status', 'payment_status').first()
+            if old is None:
+                super().save(*args, **kwargs)
+                return
+            triggers.before_update(old, self)
+            if kwargs.get('update_fields') is not None:
+                kwargs['update_fields'] = set(kwargs['update_fields']) | {'status', 'payment_validated_at'}
+            super().save(*args, **kwargs)
+            triggers.after_update(old, self)
 
     def __str__(self):
         return f"Commande {self.order_number} ({self.status})"

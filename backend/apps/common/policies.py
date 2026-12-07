@@ -18,8 +18,10 @@ Source : policies obtenues en rejouant toutes les migrations de supabase/migrati
 """
 from django.db import transaction
 from django.db.models import Q
-from rest_framework import viewsets
-from rest_framework.exceptions import PermissionDenied
+from rest_framework import status, viewsets
+from rest_framework.decorators import action
+from rest_framework.exceptions import MethodNotAllowed, PermissionDenied, ValidationError
+from rest_framework.response import Response
 
 # USING (true). Pas Q() : un Q vide combiné par OU est ignoré par Django (Q(a) | Q() == Q(a)).
 ALL = Q(pk__isnull=False)
@@ -121,3 +123,92 @@ class PolicyViewSet(viewsets.ModelViewSet):
         if not self.policy.row_matches(self.request.user, 'delete', instance):
             raise PermissionDenied(self.rls_denied_message)
         instance.delete()
+
+    # -- Opérations groupées, comme PostgREST (toutes ou aucune, dans une transaction)
+
+    # Colonnes de `upsert(rows, { onConflict })` ; vide = pas d'upsert pour cette table
+    upsert_conflict_fields: tuple = ()
+
+    def _rows(self, data):
+        rows = data if isinstance(data, list) else data.get('rows') if isinstance(data, dict) else None
+        if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+            raise ValidationError({'rows': 'Une liste de lignes est attendue.'})
+        return rows
+
+    def create(self, request, *args, **kwargs):
+        """POST d'une ligne, ou d'une liste de lignes : `insert([...])`."""
+        if not isinstance(request.data, list):
+            return super().create(request, *args, **kwargs)
+        with transaction.atomic():
+            created = []
+            for row in self._rows(request.data):
+                serializer = self.get_serializer(data=row)
+                serializer.is_valid(raise_exception=True)
+                self.perform_create(serializer)
+                created.append(serializer.data)
+        return Response(created, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=['post'])
+    def upsert(self, request):
+        """`upsert(rows, { onConflict })` : met à jour la ligne existante (mêmes colonnes de conflit)
+        avec les colonnes envoyées, sinon la crée."""
+        if not self.upsert_conflict_fields:
+            raise MethodNotAllowed('POST')
+        model = self.queryset.model
+        results = []
+        with transaction.atomic():
+            for row in self._rows(request.data):
+                lookup = {}
+                for field in self.upsert_conflict_fields:
+                    if field not in row:
+                        raise ValidationError({field: 'Colonne de conflit manquante.'})
+                    lookup[field] = row[field]
+                existing = model.objects.filter(**lookup).first()
+                if existing is None:
+                    serializer = self.get_serializer(data=row)
+                    serializer.is_valid(raise_exception=True)
+                    self.perform_create(serializer)
+                else:
+                    # ON CONFLICT DO UPDATE : la ligne existante doit être modifiable
+                    serializer = self.get_serializer(existing, data=row, partial=True)
+                    serializer.is_valid(raise_exception=True)
+                    self.perform_update(serializer)
+                results.append(serializer.data)
+        return Response(results)
+
+    def _ids(self, request):
+        ids = request.data.get('ids') if isinstance(request.data, dict) else None
+        if ids is None and request.query_params.get('ids'):
+            ids = request.query_params['ids'].split(',')
+        if not isinstance(ids, list):
+            raise ValidationError({'ids': "Une liste d'identifiants est attendue."})
+        return ids
+
+    @action(detail=False, methods=['patch'], url_path='bulk')
+    def bulk_update(self, request):
+        """PATCH {ids, values} = `update(values).in('id', ids)` : lignes non modifiables ignorées (RLS)."""
+        values = request.data.get('values')
+        if not isinstance(values, dict) or not values:
+            raise ValidationError({'values': 'Des valeurs à modifier sont attendues.'})
+        user = self.request.user
+        updated = []
+        with transaction.atomic():
+            rows = self.policy.scope(user, 'update', self.get_queryset().filter(pk__in=self._ids(request)))
+            for instance in rows:
+                serializer = self.get_serializer(instance, data=values, partial=True)
+                serializer.is_valid(raise_exception=True)
+                self.perform_update(serializer)
+                updated.append(serializer.data)
+        return Response(updated)
+
+    @bulk_update.mapping.delete
+    def bulk_delete(self, request):
+        """DELETE ?ids=a,b = `delete().in('id', ids)` : lignes non supprimables ignorées (RLS)."""
+        with transaction.atomic():
+            rows = self.policy.scope(
+                self.request.user, 'delete', self.get_queryset().filter(pk__in=self._ids(request)),
+            )
+            count = len(rows)
+            for instance in rows:
+                self.perform_destroy(instance)
+        return Response({'deleted': count})

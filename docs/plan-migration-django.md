@@ -46,8 +46,8 @@ Le projet Supabase distant est **inactif** (« Project must be active and health
 | A1 | Modèle de données | ✅ Fait (voir le détail sous le tableau) | — |
 | A2 | Auth & utilisateurs | ✅ Fait (voir le détail sous le tableau) | — |
 | A3 | Permissions | ✅ Fait (voir le détail sous le tableau) | — |
-| A4 | Circuits métier | Validation DO → Ventes, soumission/validation/refus du paiement, avance automatique après paiement, expédition, livraison et confirmation client, **modification atomique** (`update_order_with_items`), annulation avec motif, contrôle quotas (`check_client_order_allowed`), demandes d'abonnement terrain, import/attribution vouchers et décodeurs. | 5–6 j |
-| A5 | Effets automatiques | Les 11 notifications, l'audit automatique sur 6 tables, l'alerte stock bas, les mouvements de stock, la vente des décodeurs et l'attribution des vouchers. Dans une couche `services.py`, appelée par les vues. | 3 j |
+| A4 | Circuits métier | ✅ Fait (voir le détail sous le tableau) | — |
+| A5 | Effets automatiques | Les 11 notifications, l'audit automatique sur 6 tables, l'alerte stock bas, la notification de nouvel utilisateur. (Mouvements de stock, vente des décodeurs et attribution des vouchers : faits en A4.) | 2 j |
 | A6 | Fichiers | Documents, avatars, photos d'abonnement ; upload, téléchargement authentifié, URL signées ; `django-storages` pour la production. | 2 j |
 | A7 | Temps réel & IA | Django Channels + Redis : flux `orders`, `notifications`, `stock`, `stock_movements`, `activity_logs`, `module_access`, `view_settings`. Endpoint `POST /assistant/` (port de `scm-assistant`, clé Gemini côté serveur). | 3 j |
 | A8 | API pour le front | Filtres utilisés par le front (pays, statut, dates, créateur), recherche globale, endpoints d'agrégation pour tableau de bord et rapports (la pagination à 20 casserait les calculs actuels). | 1–2 j |
@@ -101,6 +101,33 @@ Le projet Supabase distant est **inactif** (« Project must be active and health
 - Ces règles viennent des migrations. Si des policies ont été changées directement dans le tableau de bord Supabase, elles ne sont pas prises en compte ; à vérifier lors de la migration des données (C1).
 
 ---
+
+### Détail de l'étape A4 (terminée le 2026-12-07)
+
+- **Effets des changements de statut** (`apps/orders/triggers.py`, appelés par `Order.save()` comme des
+  triggers) : avance automatique en préparation après paiement, sorties de stock à `validee_ventes` et à
+  `en_livraison`, vente des cartons complets de décodeurs, attribution des vouchers à l'acheteur et sa
+  notification.
+- **RPC** (`apps/orders/services.py`) : `POST /api/v1/orders/orders/check-allowed/` (`{items}` →
+  `{allowed, errors}`) et `POST /api/v1/orders/orders/<id>/update-with-items/` (`{order, items}` →
+  `{total}`, erreurs `400 {message}` avec les messages SQL d'origine). Les règles d'accès de l'utilisateur
+  s'appliquent, comme la fonction SQL (SECURITY INVOKER).
+- **Opérations groupées** sur toutes les tables (`PolicyViewSet`) : POST d'une liste (`insert([...])`, tout
+  ou rien), `POST …/upsert/` (`upsert(rows, { onConflict })` pour produits, accès clients, décodeurs,
+  vouchers), `PATCH …/bulk/ {ids, values}` et `DELETE …/bulk/?ids=` (`.in('id', ids)`, lignes hors RLS
+  ignorées).
+- Les autres circuits (validation DO/Ventes, soumission et refus de paiement, expédition, confirmation de
+  livraison, annulation, abonnements terrain) sont des écritures directes du front : déjà couverts par l'API
+  et les règles d'accès de A3.
+- **Parité vérifiée** : `manage.py check_business_parity` rejoue 13 scénarios dans Django et dans
+  `supabase_replay` avec les vrais triggers, et compare 7 tables : aucun écart. Un sabotage volontaire
+  est bien détecté.
+- **Écart voulu** : si une commande contient deux lignes du même produit, Supabase ne décrémente le stock
+  que d'une seule ligne (au hasard) ; Django décrémente la somme, cohérente avec les mouvements créés.
+- **Particularités Supabase reproduites, à trancher** : la règle « payer avant expédition » (PDV,
+  grossistes) n'existe que dans le front ; les rôles terrain ne peuvent pas changer le statut du voucher
+  d'un abonnement (RLS), donc la synchronisation faite par le front échoue en silence pour eux ; la
+  confirmation de livraison dans `Orders.tsx` refait une sortie de stock déjà faite à l'expédition.
 
 ## Partie B — Front (remplacement des appels Supabase)
 

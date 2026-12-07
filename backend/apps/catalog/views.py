@@ -27,6 +27,7 @@ class PaysViewSet(PolicyViewSet):
 
 class ProductViewSet(PolicyViewSet):
     policy = policies.ProductPolicy()
+    upsert_conflict_fields = ('reference',)
     serializer_class = ProductSerializer
     queryset = Product.objects.all().order_by('name')
     filterset_fields = ('category', 'is_active', 'pays_id')
@@ -70,6 +71,7 @@ class CommercialZoneViewSet(PolicyViewSet):
 
 class ClientProductAccessViewSet(PolicyViewSet):
     policy = policies.ClientProductAccessPolicy()
+    upsert_conflict_fields = ('user_id', 'product_id')
     serializer_class = ClientProductAccessSerializer
     queryset = ClientProductAccess.objects.all()
     filterset_fields = ('user_id', 'product_id')

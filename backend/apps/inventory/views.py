@@ -30,6 +30,7 @@ class StockMovementViewSet(PolicyViewSet):
 
 class DecoderViewSet(PolicyViewSet):
     policy = DecoderPolicy()
+    upsert_conflict_fields = ('serial_number',)
     serializer_class = DecoderSerializer
     queryset = Decoder.objects.all().order_by('-created_at')
     filterset_fields = ('pays_id', 'product_id', 'status', 'carton_no', 'assigned_order_id')
