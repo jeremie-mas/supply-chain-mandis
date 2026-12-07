@@ -1,16 +1,19 @@
-from rest_framework import generics, status, viewsets, mixins
+"""
+Vues comptes. Les règles d'accès fines (reprises des policies RLS Supabase) arrivent à
+l'étape A3 ; ici, les règles grossières existantes sont conservées.
+"""
+from django.contrib.auth import get_user_model
+from rest_framework import generics, permissions, status, viewsets
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework import permissions
-from rest_framework_simplejwt.views import TokenObtainPairView
-from django.contrib.auth import get_user_model
 
-from .serializers import UserSerializer, UserRegisterSerializer
-from .permissions import (
-    IsGlobalRole,
-    IsAuthenticatedWithRole,
-    get_country_filtered_queryset,
-    GLOBAL_ROLES,
+from .models import GLOBAL_ROLES, ModuleAccess, ViewSetting
+from .permissions import IsAuthenticatedWithRole, IsGlobalRole, get_country_filtered_queryset
+from .serializers import (
+    ModuleAccessSerializer,
+    UserRegisterSerializer,
+    UserSerializer,
+    ViewSettingSerializer,
 )
 
 User = get_user_model()
@@ -28,14 +31,14 @@ class MeView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
-        serializer = UserSerializer(request.user)
-        return Response(serializer.data)
+        return Response(UserSerializer(request.user).data)
 
     def patch(self, request):
-        # Les utilisateurs ne peuvent pas changer leur rôle eux-mêmes
         data = request.data.copy()
-        if 'role' in data and request.user.role not in GLOBAL_ROLES:
-            data.pop('role')
+        # Un utilisateur ne change ni son rôle ni son statut lui-même
+        if request.user.role not in GLOBAL_ROLES:
+            data.pop('role', None)
+            data.pop('is_active', None)
         serializer = UserSerializer(request.user, data=data, partial=True)
         if serializer.is_valid():
             serializer.save()
@@ -47,7 +50,7 @@ class UserViewSet(viewsets.ModelViewSet):
     """
     Gestion des utilisateurs.
     - Lecture : rôles globaux + rôles pays (voient leur pays)
-    - Écriture (create/update/delete) : rôles globaux uniquement
+    - Écriture : rôles globaux uniquement
     """
     serializer_class = UserSerializer
 
@@ -57,11 +60,36 @@ class UserViewSet(viewsets.ModelViewSet):
         return [IsGlobalRole()]
 
     def get_queryset(self):
-        user = self.request.user
-        qs = User.objects.all().order_by('-date_joined')
-        return get_country_filtered_queryset(qs, user, pays_field='pays_id')
+        qs = User.objects.all().order_by('-created_at')
+        return get_country_filtered_queryset(qs, self.request.user, pays_field='pays_id')
 
     def perform_destroy(self, instance):
         """Soft-delete : désactiver plutôt que supprimer."""
         instance.is_active = False
-        instance.save(update_fields=['is_active'])
+        instance.save(update_fields=['is_active', 'updated_at'])
+
+
+class ModuleAccessViewSet(viewsets.ModelViewSet):
+    """module_access : lecture pour tous, écriture rôles globaux."""
+    serializer_class = ModuleAccessSerializer
+    queryset = ModuleAccess.objects.all().order_by('role', 'module_key')
+    filterset_fields = ('role', 'module_key')
+    pagination_class = None
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticatedWithRole()]
+        return [IsGlobalRole()]
+
+
+class ViewSettingViewSet(viewsets.ModelViewSet):
+    """view_settings : lecture pour tous, écriture rôles globaux."""
+    serializer_class = ViewSettingSerializer
+    queryset = ViewSetting.objects.all().order_by('role', 'module_key', 'column_key')
+    filterset_fields = ('role', 'module_key', 'user_id')
+    pagination_class = None
+
+    def get_permissions(self):
+        if self.action in ('list', 'retrieve'):
+            return [IsAuthenticatedWithRole()]
+        return [IsGlobalRole()]

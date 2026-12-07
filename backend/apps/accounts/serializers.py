@@ -1,26 +1,30 @@
-from rest_framework import serializers
 from django.contrib.auth import get_user_model
-from .models import RESTRICTED_ROLES
+from rest_framework import serializers
+
+from apps.common.serializers import SupabaseModelSerializer
+
+from .models import RESTRICTED_ROLES, ModuleAccess, ViewSetting
 
 User = get_user_model()
 
+# Champs de profil exposés (équivalent de public.profiles + rôle)
+USER_FIELDS = (
+    'id', 'email', 'first_name', 'last_name', 'role', 'pays_id', 'phone',
+    'localite', 'avatar_url', 'is_active', 'created_at', 'updated_at',
+)
 
-class UserSerializer(serializers.ModelSerializer):
+
+class UserSerializer(SupabaseModelSerializer):
     class Meta:
         model = User
-        fields = (
-            'id', 'email', 'full_name', 'role', 'phone',
-            'localite', 'pays_id', 'is_active', 'date_joined',
-        )
-        read_only_fields = ('id', 'date_joined')
+        fields = USER_FIELDS
+        read_only_fields = ('id', 'created_at', 'updated_at')
 
 
-class UserRegisterSerializer(serializers.ModelSerializer):
+class UserRegisterSerializer(SupabaseModelSerializer):
     """
-    Serializer d'auto-inscription publique.
-    Les rôles administratifs / de gestion sont interdits à l'auto-inscription.
-    Seuls client_direct, client_grossiste, commercial_terrain,
-    point_de_vente et boutique sont accessibles sans invitation.
+    Auto-inscription publique : seuls les rôles client / terrain sont accessibles
+    sans invitation.
     """
     password = serializers.CharField(write_only=True, min_length=6)
 
@@ -34,10 +38,8 @@ class UserRegisterSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ('email', 'password', 'full_name', 'role', 'phone', 'localite', 'pays_id')
-        extra_kwargs = {
-            'role': {'required': False},
-        }
+        fields = ('email', 'password', 'first_name', 'last_name', 'role', 'phone', 'localite', 'pays_id')
+        extra_kwargs = {'role': {'required': False}}
 
     def validate_role(self, value):
         if value in RESTRICTED_ROLES or value not in self.ALLOWED_SELF_REGISTER_ROLES:
@@ -48,11 +50,21 @@ class UserRegisterSerializer(serializers.ModelSerializer):
         return value
 
     def validate(self, attrs):
-        # Forcer client_direct si aucun rôle fourni
         attrs.setdefault('role', 'client_direct')
-        # Valider le rôle par défaut aussi
         self.validate_role(attrs['role'])
         return attrs
 
     def create(self, validated_data):
         return User.objects.create_user(**validated_data)
+
+
+class ModuleAccessSerializer(SupabaseModelSerializer):
+    class Meta:
+        model = ModuleAccess
+        fields = '__all__'
+
+
+class ViewSettingSerializer(SupabaseModelSerializer):
+    class Meta:
+        model = ViewSetting
+        fields = '__all__'

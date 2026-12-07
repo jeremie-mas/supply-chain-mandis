@@ -1,12 +1,11 @@
-from django.urls import path, include
+from django.urls import include, path
 from rest_framework.routers import DefaultRouter
-from .views import InventoryViewSet, DecoderViewSet, StockMovementViewSet
+
+from .views import DecoderViewSet, StockMovementViewSet, StockViewSet
 
 router = DefaultRouter()
-router.register(r'stocks', InventoryViewSet, basename='inventory')
+router.register(r'stock', StockViewSet, basename='stock')
+router.register(r'movements', StockMovementViewSet, basename='stock-movement')
 router.register(r'decoders', DecoderViewSet, basename='decoder')
-router.register(r'movements', StockMovementViewSet, basename='stockmovement')
 
-urlpatterns = [
-    path('', include(router.urls)),
-]
+urlpatterns = [path('', include(router.urls))]

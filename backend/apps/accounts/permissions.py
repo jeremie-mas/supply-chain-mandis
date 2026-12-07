@@ -2,7 +2,7 @@
 Permissions personnalisées Django REST Framework pour Supply Chain Mandis.
 
 Hiérarchie des rôles :
-  GLOBAL  : administrateur, manager_general, directeur_operations
+  GLOBAL  : administrateur, manager_general, directeur_operations, audit_controle
             → accès complet, tous les pays
   PAYS    : responsable_operations_pays, responsable_regional,
             responsable_ventes, comptable, responsable_logistique, vendeur
@@ -53,7 +53,11 @@ class IsCountryScopedOrAbove(permissions.BasePermission):
     def has_permission(self, request, view):
         if not request.user or not request.user.is_authenticated:
             return False
-        return request.user.role in GLOBAL_ROLES | COUNTRY_SCOPED_ROLES
+        return request.user.role in self.allowed_roles()
+
+    @staticmethod
+    def allowed_roles():
+        return GLOBAL_ROLES | COUNTRY_SCOPED_ROLES
 
 
 class IsAuthenticatedWithRole(permissions.BasePermission):
@@ -72,8 +76,8 @@ class IsOwnerOrAdmin(permissions.BasePermission):
         if request.user.role in GLOBAL_ROLES:
             return True
         # Vérifier si l'objet a un champ user/created_by
-        owner = getattr(obj, 'user', None) or getattr(obj, 'created_by', None)
-        return owner == request.user
+        owner_id = getattr(obj, 'user_id', None) or getattr(obj, 'created_by', None)
+        return owner_id == request.user.id
 
 
 def get_country_filtered_queryset(queryset, user, pays_field='pays_id'):

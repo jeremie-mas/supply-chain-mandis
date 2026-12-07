@@ -1,84 +1,100 @@
+"""
+Référentiels. Règles d'accès provisoires (grossières) ; elles seront remplacées à
+l'étape A3 par la traduction des policies RLS Supabase.
+"""
 from rest_framework import viewsets
-from .models import Country, CommercialZone, Product, VoucherFormulePrice
-from .serializers import CountrySerializer, CommercialZoneSerializer, ProductSerializer, VoucherFormulePriceSerializer
+
 from apps.accounts.permissions import (
+    GLOBAL_ROLES,
     IsAuthenticatedWithRole,
     IsCountryScopedOrAbove,
     IsGlobalRole,
-    get_country_filtered_queryset,
-    GLOBAL_ROLES,
-    COUNTRY_SCOPED_ROLES,
+)
+
+from .models import (
+    ClientProductAccess, CommercialZone, DecoderRolePrice, Locality, Pays, Product, VoucherFormulePrice,
+)
+from .serializers import (
+    ClientProductAccessSerializer,
+    CommercialZoneSerializer,
+    DecoderRolePriceSerializer,
+    LocalitySerializer,
+    PaysSerializer,
+    ProductSerializer,
+    VoucherFormulePriceSerializer,
 )
 
 
-class CountryViewSet(viewsets.ModelViewSet):
-    """
-    Pays : lecture pour tous les rôles authentifiés.
-    Écriture (create/update/delete) : rôles globaux uniquement.
-    """
-    serializer_class = CountrySerializer
+class ReadAllWriteRestrictedMixin:
+    """Lecture : tout utilisateur connecté. Écriture : `write_permission`."""
+    write_permission = IsGlobalRole
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
             return [IsAuthenticatedWithRole()]
-        return [IsGlobalRole()]
-
-    def get_queryset(self):
-        return Country.objects.filter(is_active=True).order_by('name')
+        return [self.write_permission()]
 
 
-class CommercialZoneViewSet(viewsets.ModelViewSet):
-    """
-    Zones commerciales : filtrées par pays selon le rôle.
-    """
+class PaysViewSet(ReadAllWriteRestrictedMixin, viewsets.ModelViewSet):
+    serializer_class = PaysSerializer
+    queryset = Pays.objects.all().order_by('nom')
+    pagination_class = None
+
+
+class ProductViewSet(ReadAllWriteRestrictedMixin, viewsets.ModelViewSet):
+    serializer_class = ProductSerializer
+    queryset = Product.objects.all().order_by('name')
+    write_permission = IsCountryScopedOrAbove
+    filterset_fields = ('category', 'is_active', 'pays_id')
+    search_fields = ('name', 'reference')
+    pagination_class = None
+
+
+class VoucherFormulePriceViewSet(ReadAllWriteRestrictedMixin, viewsets.ModelViewSet):
+    serializer_class = VoucherFormulePriceSerializer
+    queryset = VoucherFormulePrice.objects.all()
+    pagination_class = None
+
+
+class DecoderRolePriceViewSet(ReadAllWriteRestrictedMixin, viewsets.ModelViewSet):
+    serializer_class = DecoderRolePriceSerializer
+    queryset = DecoderRolePrice.objects.all()
+    pagination_class = None
+
+
+class LocalityViewSet(ReadAllWriteRestrictedMixin, viewsets.ModelViewSet):
+    serializer_class = LocalitySerializer
+    queryset = Locality.objects.all().order_by('region', 'prefecture', 'commune', 'canton', 'localite')
+    filterset_fields = ('pays_id', 'region', 'prefecture', 'commune', 'canton')
+    search_fields = ('localite', 'canton', 'commune', 'prefecture', 'region')
+    pagination_class = None
+
+
+class CommercialZoneViewSet(ReadAllWriteRestrictedMixin, viewsets.ModelViewSet):
     serializer_class = CommercialZoneSerializer
-
-    def get_permissions(self):
-        if self.action in ('list', 'retrieve'):
-            return [IsAuthenticatedWithRole()]
-        return [IsCountryScopedOrAbove()]
+    write_permission = IsCountryScopedOrAbove
+    filterset_fields = ('user_id', 'pays_id', 'scope_level')
+    pagination_class = None
 
     def get_queryset(self):
         user = self.request.user
         qs = CommercialZone.objects.all().order_by('region')
         if user.role in GLOBAL_ROLES:
             return qs
-        if user.pays_id:
-            return qs.filter(pays_id=user.pays_id)
-        return qs.none()
+        if user.role in IsCountryScopedOrAbove.allowed_roles():
+            return qs.filter(pays_id=user.pays_id) if user.pays_id else qs.none()
+        return qs.filter(user=user)
 
 
-class ProductViewSet(viewsets.ModelViewSet):
-    """
-    Produits : lecture pour tous, écriture pour rôles pays ou supérieurs.
-    """
-    serializer_class = ProductSerializer
-
-    def get_permissions(self):
-        if self.action in ('list', 'retrieve'):
-            return [IsAuthenticatedWithRole()]
-        return [IsCountryScopedOrAbove()]
-
-    def get_queryset(self):
-        return Product.objects.filter(is_active=True).order_by('reference')
-
-
-class VoucherFormulePriceViewSet(viewsets.ModelViewSet):
-    """
-    Grilles tarifaires vouchers : lecture pour tous, écriture globaux uniquement.
-    """
-    serializer_class = VoucherFormulePriceSerializer
-
-    def get_permissions(self):
-        if self.action in ('list', 'retrieve'):
-            return [IsAuthenticatedWithRole()]
-        return [IsGlobalRole()]
+class ClientProductAccessViewSet(ReadAllWriteRestrictedMixin, viewsets.ModelViewSet):
+    serializer_class = ClientProductAccessSerializer
+    write_permission = IsCountryScopedOrAbove
+    filterset_fields = ('user_id', 'product_id')
+    pagination_class = None
 
     def get_queryset(self):
         user = self.request.user
-        qs = VoucherFormulePrice.objects.all()
-        if user.role in GLOBAL_ROLES:
+        qs = ClientProductAccess.objects.all()
+        if user.role in IsCountryScopedOrAbove.allowed_roles():
             return qs
-        if user.pays_id:
-            return qs.filter(pays_id=user.pays_id)
-        return qs
+        return qs.filter(user=user)

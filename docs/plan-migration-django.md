@@ -1,0 +1,112 @@
+# Plan de migration : Supabase → Django (parité complète)
+
+_Établi le 2026-12-07. S'appuie sur [audit-parite-django.md](audit-parite-django.md) (2026-11-01), qui détaille chaque écart table par table._
+
+## Objectif
+
+Le backend Django doit faire **tout ce que fait Supabase aujourd'hui** : authentification, données, règles d'accès, circuits métier, effets automatiques (notifications, audit, stock), fichiers, temps réel et assistant IA. Chaque fonctionnalité développée avec Supabase doit marcher à l'identique avec Django. Ensuite, Supabase est retiré du projet.
+
+**Règle de référence** : en cas de doute sur un comportement, c'est Supabase qui fait foi (policies RLS, triggers, fonctions SQL dans `supabase/migrations/`, edge functions dans `supabase/functions/`).
+
+## Décisions retenues
+
+Découlent de l'objectif « fonctionner comme Supabase » :
+
+| Sujet | Décision |
+|---|---|
+| Vouchers | Comme Supabase : **import en masse puis attribution** (on abandonne la génération automatique côté Django) |
+| Temps réel | Mises à jour **en direct** via WebSocket (Django Channels) sur les mêmes flux que Supabase |
+| Mots de passe | **Migration transparente** : un hasher Django vérifie les hash bcrypt de Supabase et les convertit à la première connexion |
+| Abonnements | Le modèle Django est remplacé par la « demande terrain » de Supabase (photo, double validation, voucher) |
+| Paiements et livraisons | Portés par la commande, comme Supabase. Les modèles Django `Payment`, `Expedition`, `Delivery` et `DeliveryIssue` sont supprimés (étape A1) pour éviter deux sources de vérité |
+
+Restent à trancher : **l'hébergement en production** de PostgreSQL, des fichiers (S3/MinIO ou disque) et de Redis (nécessaire pour Channels), ainsi que le **fournisseur d'emails** (SMTP) pour la réinitialisation de mot de passe et les invitations.
+
+## ⚠️ Prérequis urgent
+
+Le projet Supabase distant est **inactif** (« Project must be active and healthy » lors de la génération des types, le 2026-12-07). Les données réelles (utilisateurs, commandes, fichiers) ne pourront être migrées que s'il est réactivé. **Réactive-le depuis le tableau de bord Supabase**, puis fais une sauvegarde complète (`supabase db dump` + export des 3 buckets) : une pause prolongée peut rendre la restauration impossible.
+
+## Principes
+
+1. **Backend d'abord, front ensuite.** Le front n'est rebranché que quand l'API Django couvre le module concerné et que ses tests passent.
+2. **Jamais deux chemins d'écriture actifs.** Une donnée est écrite soit par Supabase, soit par Django, jamais les deux. La bascule finale se fait en une fois, avec la migration des données.
+3. **Le travail du front se fait sur une branche** (`migration-django`), module par module, contre un Django local alimenté par une copie des données réelles.
+4. **Une couche d'accès unique côté front** : toutes les pages passent par des hooks React Query (`src/lib/api/*.ts`), plus aucun appel direct au client HTTP depuis les pages.
+5. **Types générés** : schéma OpenAPI de drf-spectacular → `openapi-typescript` → types TS, pour remplacer `integrations/supabase/types.ts`.
+
+---
+
+## Partie A — Backend Django
+
+État au 2026-12-07 : **étapes A0 et A1 terminées**. Les étapes A2 à A9 restent à faire.
+
+| # | Étape | Contenu | Est. |
+|---|---|---|---|
+| A0 | Socle | ✅ Fait | — |
+| A1 | Modèle de données | ✅ Fait (voir le détail sous le tableau) | — |
+| A2 | Auth & utilisateurs | Login email, refresh, déconnexion (blacklist), inscription sans rôle restreint, reset mot de passe par email, changement mot de passe/email, invitation et création par l'admin (équivalents des 3 edge functions `admin-*`), hasher bcrypt. | 2 j |
+| A3 | Permissions | Traduire **chaque policy RLS** en permission DRF + filtrage des querysets (pays, rôle, propriétaire). Endpoints `module_access` et `view_settings` avec données par défaut. Permission gestionnaire de vouchers. | 3 j |
+| A4 | Circuits métier | Validation DO → Ventes, soumission/validation/refus du paiement, avance automatique après paiement, expédition, livraison et confirmation client, **modification atomique** (`update_order_with_items`), annulation avec motif, contrôle quotas (`check_client_order_allowed`), demandes d'abonnement terrain, import/attribution vouchers et décodeurs. | 5–6 j |
+| A5 | Effets automatiques | Les 11 notifications, l'audit automatique sur 6 tables, l'alerte stock bas, les mouvements de stock, la vente des décodeurs et l'attribution des vouchers. Dans une couche `services.py`, appelée par les vues. | 3 j |
+| A6 | Fichiers | Documents, avatars, photos d'abonnement ; upload, téléchargement authentifié, URL signées ; `django-storages` pour la production. | 2 j |
+| A7 | Temps réel & IA | Django Channels + Redis : flux `orders`, `notifications`, `stock`, `stock_movements`, `activity_logs`, `module_access`, `view_settings`. Endpoint `POST /assistant/` (port de `scm-assistant`, clé Gemini côté serveur). | 3 j |
+| A8 | API pour le front | Filtres utilisés par le front (pays, statut, dates, créateur), recherche globale, endpoints d'agrégation pour tableau de bord et rapports (la pagination à 20 casserait les calculs actuels). | 1–2 j |
+| A9 | Tests de parité | Tests par rôle et par circuit, calqués sur le comportement Supabase (qui voit quoi, qui peut faire quoi, quels effets). | 4–5 j |
+
+**Sous-total backend : ~24–27 jours restants.**
+
+### Détail de l'étape A1 (terminée le 2026-12-07)
+
+- **Schéma identique à Supabase** : les 20 tables `public` existent dans Django sous le même nom, avec les mêmes colonnes, les mêmes types (montants en entiers) et la même nullabilité. Une comparaison automatique avec les types générés depuis la base Supabase réelle ne relève aucun écart.
+- **Utilisateurs** : `auth.users`, `profiles` et `user_roles` sont fusionnés dans la table `users` (un rôle par utilisateur, 15 rôles dont `audit_controle`). L'id est celui de Supabase.
+- **Applications** : `accounts` (utilisateurs, `module_access`, `view_settings`), `catalog` (pays, produits, prix vouchers et décodeurs, localités, zones commerciales, accès produits client), `inventory` (stock, mouvements, décodeurs), `orders` (commandes, lignes, vouchers), `subscriptions`, `documents`, `activity` (journal, notifications). Les applications `deliveries` et `payments` sont supprimées, ainsi que `orders/services.py` (logique à réécrire en A4 à partir des triggers Supabase).
+- **API** : CRUD sur chaque table sous `/api/v1/…`. Les champs portent les noms Supabase (`pays_id`, `product_id`, `order_items` imbriqués…). Les règles d'accès restent provisoires jusqu'à A3.
+- **Migrations Django** repartant de zéro, `seed_data` réécrit (pays, 3 produits, prix, accès modules, administrateur) et 6 tests d'API (`apps/common/tests.py`).
+
+---
+
+## Partie B — Front (remplacement des appels Supabase)
+
+Aujourd'hui : 35 fichiers, 118 `supabase.from`, 12 `auth`, 12 `storage`, 6 `channel`, 5 `rpc`, 3 edge functions. Chaque étape dépend de l'étape backend indiquée.
+
+| # | Module | Fichiers principaux | Dépend de | Est. |
+|---|---|---|---|---|
+| B0 | Client HTTP | `lib/api-django.ts` : fetch + JWT, refresh automatique, gestion 401/403, erreurs → toasts. Types générés depuis OpenAPI. | A1 | 1 j |
+| B1 | Authentification | `AuthContext`, `Login`, `ResetPassword`, `Profile`, `UserSettings`, `ProtectedRoute` | A2 | 1,5 j |
+| B2 | Référentiels | `Countries`, `Products`, `CommercialZonesDialog`, `LocalitySelector`, `useCommercialZones`, prix vouchers/décodeurs | A1, A3 | 1 j |
+| B3 | Permissions & paramètres | `useModuleAccess`, `useViewSettings`, `Settings` (21 appels), `ClientProductAccessDialog`, `UsersAdmin` | A3 | 1,5 j |
+| B4 | Stock, décodeurs, vouchers | `Inventory`, `DecodersList`, `VouchersAdmin`, `MyVouchers` | A4, A5 | 1,5 j |
+| B5 | Commandes | `Orders` (17 appels, dont la modification et l'annulation en cours de développement) | A4 | 1,5 j |
+| B6 | Paiements & livraisons | `Payments`, `Deliveries` | A4 | 1 j |
+| B7 | Abonnements & boutiques | `Subscriptions`, `ShopsTracking` | A4, A6 | 1 j |
+| B8 | Fichiers | `Documents`, avatars | A6 | 0,5 j |
+| B9 | Temps réel, notifications, activité | `useRealtimeSync`, `useNotifications`, `Activity`, `activityLogger` | A5, A7 | 1 j |
+| B10 | Tableau de bord, rapports, recherche, IA | `Dashboard`, `Reports`, `AnomalyRecommendations`, `useGlobalSearch`, `Assistant` | A7, A8 | 1 j |
+| B11 | Nettoyage | Supprimer `integrations/supabase`, `supabase/functions`, `@supabase/supabase-js`, variables `VITE_SUPABASE_*` ; vérifier `grep -r supabase src` = 0 | tout | 0,5 j |
+
+**Sous-total front : ~12–13 jours.**
+
+---
+
+## Partie C — Bascule
+
+| # | Étape | Contenu | Est. |
+|---|---|---|---|
+| C1 | Script de migration des données | Export Supabase → import Django, dans l'ordre des dépendances (pays → utilisateurs → produits → stock → commandes → lignes → paiements → vouchers/décodeurs → abonnements → documents → journaux). UUID conservés, hash bcrypt conservés, fichiers copiés et chemins réécrits. | 2 j |
+| C2 | Répétition à blanc | Migration complète sur une copie, puis recette de tous les écrans avec chaque rôle. | 1–2 j |
+| C3 | Production | `DEBUG=False`, Gunicorn + Daphne (WebSocket), proxy `/api` et `/ws` dans `nginx.conf`, Dockerfile backend, Redis, stockage fichiers. | 1–2 j |
+| C4 | Jour J | Gel des écritures Supabase → migration finale → déploiement du front Django → vérifications → Supabase en lecture seule pendant quelques semaines, puis arrêt. | 0,5 j |
+
+**Sous-total bascule : ~5–6 jours.**
+
+---
+
+## Total
+
+**Environ 44 à 50 jours de développement.** L'ordre conseillé est A1 → A2 → A3 → A4 → A5 → A6 → A7 → A8, avec B0–B1 dès que A2 est fini (pour tester l'auth de bout en bout) et A9 au fil de l'eau (chaque étape livre ses tests).
+
+## Points d'attention
+
+- **Travail en cours dans `Orders.tsx`** (modification et annulation de commande, non commité) : il s'appuie sur la RPC Supabase `update_order_with_items`. Il faudra son équivalent Django (A4) avant de le porter (B5).
+- **Les règles métier sont aujourd'hui côté base** (triggers, RLS). Les recopier fidèlement est le cœur du travail : la moindre omission ouvre une faille (ex. un rôle qui voit les commandes d'un autre pays).
+- **Ne pas brancher le front par morceaux en production.** Les sessions Supabase et les JWT Django ne sont pas compatibles : une page Django et une page Supabase ne peuvent pas coexister pour un même utilisateur connecté.

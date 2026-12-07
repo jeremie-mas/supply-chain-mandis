@@ -21,6 +21,7 @@ class ActivityLogViewSet(
     - Lecture filtrée (ses propres logs) : les autres rôles.
     """
     serializer_class = ActivityLogSerializer
+    filterset_fields = ('module', 'action', 'pays_id', 'user_id', 'entity_id')
     permission_classes = [IsAuthenticatedWithRole]
 
     def get_queryset(self):
@@ -30,14 +31,16 @@ class ActivityLogViewSet(
         if user.role in GLOBAL_ROLES:
             return qs
         # Les autres rôles ne voient que leurs propres logs
-        return qs.filter(user=user)
+        return qs.filter(user_id=user.id)
 
     def perform_create(self, serializer):
         """Associer automatiquement l'utilisateur connecté au log créé."""
+        user = self.request.user
         serializer.save(
-            user=self.request.user,
-            user_name=self.request.user.full_name or self.request.user.email,
-            user_role=self.request.user.role,
+            user_id=user.id,
+            user_name=user.full_name,
+            user_role=user.role,
+            pays_id=serializer.validated_data.get('pays_id') or user.pays_id,
         )
 
 

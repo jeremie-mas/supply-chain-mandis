@@ -1,35 +1,47 @@
-from rest_framework import serializers
-from .models import Country, CommercialZone, Product, VoucherFormulePrice
+from apps.common.serializers import SupabaseModelSerializer
+
+from .models import (
+    ClientProductAccess, CommercialZone, DecoderRolePrice, Locality, Pays, Product, VoucherFormulePrice,
+)
 
 
-class CountrySerializer(serializers.ModelSerializer):
+class PaysSerializer(SupabaseModelSerializer):
     class Meta:
-        model = Country
+        model = Pays
         fields = '__all__'
 
 
-class CommercialZoneSerializer(serializers.ModelSerializer):
-    pays_name = serializers.ReadOnlyField(source='pays.name')
-
-    class Meta:
-        model = CommercialZone
-        fields = '__all__'
-
-
-class ProductSerializer(serializers.ModelSerializer):
-    pays_name = serializers.ReadOnlyField(source='pays.name')
-    # Preserve the frontend contract while the database keeps a conventional
-    # Django ForeignKey named `pays`.
-    pays_id = serializers.PrimaryKeyRelatedField(source='pays', queryset=Country.objects.all(), required=False, allow_null=True)
-
+class ProductSerializer(SupabaseModelSerializer):
     class Meta:
         model = Product
         fields = '__all__'
 
 
-class VoucherFormulePriceSerializer(serializers.ModelSerializer):
-    pays_code = serializers.ReadOnlyField(source='pays.code')
-
+class VoucherFormulePriceSerializer(SupabaseModelSerializer):
     class Meta:
         model = VoucherFormulePrice
+        fields = '__all__'
+
+
+class DecoderRolePriceSerializer(SupabaseModelSerializer):
+    class Meta:
+        model = DecoderRolePrice
+        fields = '__all__'
+
+
+class LocalitySerializer(SupabaseModelSerializer):
+    class Meta:
+        model = Locality
+        fields = '__all__'
+
+
+class CommercialZoneSerializer(SupabaseModelSerializer):
+    class Meta:
+        model = CommercialZone
+        fields = '__all__'
+
+
+class ClientProductAccessSerializer(SupabaseModelSerializer):
+    class Meta:
+        model = ClientProductAccess
         fields = '__all__'

@@ -1,24 +1,21 @@
+"""
+Stock, mouvements et décodeurs. Règles d'accès provisoires (étape A3 à venir).
+"""
 from rest_framework import viewsets
-from .models import Inventory, Decoder, StockMovement
-from .serializers import InventorySerializer, DecoderSerializer, StockMovementSerializer
+
 from apps.accounts.permissions import (
     IsAuthenticatedWithRole,
     IsCountryScopedOrAbove,
-    IsGlobalRole,
     get_country_filtered_queryset,
-    GLOBAL_ROLES,
-    CLIENT_SCOPED_ROLES,
 )
 
+from .models import Decoder, Stock, StockMovement
+from .serializers import DecoderSerializer, StockMovementSerializer, StockSerializer
 
-class InventoryViewSet(viewsets.ModelViewSet):
-    """
-    Stocks par localisation.
-    - Global : tout voir
-    - Pays   : uniquement leur pays
-    - Client : lecture seule, leur pays uniquement
-    """
-    serializer_class = InventorySerializer
+
+class CountryScopedViewSet(viewsets.ModelViewSet):
+    """Lecture : tout utilisateur connecté (filtré par pays). Écriture : rôles pays et globaux."""
+    model = None
 
     def get_permissions(self):
         if self.action in ('list', 'retrieve'):
@@ -26,58 +23,28 @@ class InventoryViewSet(viewsets.ModelViewSet):
         return [IsCountryScopedOrAbove()]
 
     def get_queryset(self):
-        user = self.request.user
-        qs = Inventory.objects.all().order_by('-updated_at')
-        return get_country_filtered_queryset(qs, user, pays_field='pays_id')
+        return get_country_filtered_queryset(self.model.objects.all(), self.request.user)
 
 
-class DecoderViewSet(viewsets.ModelViewSet):
-    """
-    Décodeurs (numéros de série).
-    - Global : tout
-    - Pays   : leur pays
-    - Client : uniquement les décodeurs qui leur sont assignés
-    """
-    serializer_class = DecoderSerializer
-
-    def get_permissions(self):
-        if self.action in ('list', 'retrieve'):
-            return [IsAuthenticatedWithRole()]
-        return [IsCountryScopedOrAbove()]
-
-    def get_queryset(self):
-        user = self.request.user
-        qs = Decoder.objects.all().order_by('-created_at')
-        if user.role in GLOBAL_ROLES:
-            return qs
-        if user.role in CLIENT_SCOPED_ROLES:
-            # Un client voit uniquement les décodeurs qui lui sont assignés
-            return qs.filter(assigned_user=user)
-        # Rôle pays
-        if user.pays_id:
-            return qs.filter(pays_id=user.pays_id)
-        return qs.none()
+class StockViewSet(CountryScopedViewSet):
+    model = Stock
+    serializer_class = StockSerializer
+    filterset_fields = ('pays_id', 'product_id')
+    pagination_class = None
 
 
-class StockMovementViewSet(viewsets.ModelViewSet):
-    """
-    Mouvements de stock.
-    - Global : tout
-    - Pays   : leur pays
-    - Client : lecture seule, mouvements de leur pays (lecture)
-    """
+class StockMovementViewSet(CountryScopedViewSet):
+    model = StockMovement
     serializer_class = StockMovementSerializer
-
-    def get_permissions(self):
-        if self.action in ('list', 'retrieve'):
-            return [IsAuthenticatedWithRole()]
-        return [IsCountryScopedOrAbove()]
-
-    def get_queryset(self):
-        user = self.request.user
-        qs = StockMovement.objects.all().order_by('-created_at')
-        return get_country_filtered_queryset(qs, user, pays_field='pays_id')
+    filterset_fields = ('pays_id', 'product_id', 'type')
 
     def perform_create(self, serializer):
-        """Associer automatiquement l'utilisateur connecté au mouvement."""
-        serializer.save(user=self.request.user)
+        user = self.request.user
+        serializer.save(user_name=serializer.validated_data.get('user_name') or user.full_name)
+
+
+class DecoderViewSet(CountryScopedViewSet):
+    model = Decoder
+    serializer_class = DecoderSerializer
+    filterset_fields = ('pays_id', 'product_id', 'status', 'carton_no', 'assigned_order_id')
+    search_fields = ('serial_number', 'carton_no')

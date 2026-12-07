@@ -1,144 +1,170 @@
+"""
+Commandes, lignes de commande et vouchers (public.orders, order_items, vouchers).
+
+Comme dans Supabase, la commande porte aussi le circuit de validation (DO puis Ventes),
+le paiement (soumission puis validation) et la livraison (expédition puis confirmation client).
+"""
 import uuid
-from django.db import models
+
 from django.conf import settings
-from apps.catalog.models import Country, Product
+from django.db import models
+from django.utils import timezone
 
-
-def generate_order_number():
-    """Génère un numéro de commande unique : ORD-XXXXXXXX (8 hex chars)."""
-    short_id = uuid.uuid4().hex[:8].upper()
-    return f"ORD-{short_id}"
+from apps.catalog.models import VOUCHER_FORMULE_CHOICES, Pays, Product
 
 
 class Order(models.Model):
     STATUS_CHOICES = [
-        ('brouillon',   'Brouillon'),
-        ('en_attente',  'En attente de validation'),
-        ('validee_do',  'Validée par le DO'),
+        ('en_attente',     'En attente'),
+        ('validee',        'Validée'),
+        ('validee_do',     'Validée par le DO'),
         ('validee_ventes', 'Validée par les Ventes'),
         ('en_preparation', 'En préparation'),
-        ('en_livraison', 'En livraison'),
-        ('livree',      'Livrée'),
-        ('annulee',     'Annulée'),
+        ('en_livraison',   'En livraison'),
+        ('livree',         'Livrée'),
+        ('annulee',        'Annulée'),
     ]
 
     PAYMENT_STATUS_CHOICES = [
-        ('non_paye',    'Non payé'),
-        ('partiel',     'Partiellement payé'),
-        ('paye',        'Payé'),
-        ('rembourse',   'Remboursé'),
+        ('en_attente',            'En attente'),
+        ('en_attente_validation', 'En attente de validation'),
+        ('paye',                  'Payé'),
+        ('partiel',               'Partiel'),
+        ('refuse',                'Refusé'),
+        ('rembourse',             'Remboursé'),
     ]
 
     CLIENT_TYPE_CHOICES = [
-        ('commercial_terrain', 'Commercial Terrain'),
-        ('boutique',           'Boutique'),
-        ('point_de_vente',     'Point de Vente'),
-        ('client_grossiste',   'Client Grossiste'),
-        ('client_direct',      'Client Direct'),
+        ('grossiste', 'Grossiste'),
+        ('boutique',  'Boutique'),
     ]
 
-    id             = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    order_number   = models.CharField(max_length=100, unique=True, blank=True)
-    user           = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='orders')
-    pays           = models.ForeignKey(Country, on_delete=models.CASCADE, related_name='orders')
-    # Infos client dénormalisées (pour cohérence avec Supabase)
-    client_name    = models.CharField(max_length=255, blank=True, default='')
-    client_type    = models.CharField(max_length=60, choices=CLIENT_TYPE_CHOICES, blank=True, default='')
-    # Statut de la commande
-    status         = models.CharField(max_length=50, choices=STATUS_CHOICES, default='en_attente')
-    # Statut du paiement (séparé du statut de la commande)
-    payment_status = models.CharField(max_length=50, choices=PAYMENT_STATUS_CHOICES, default='non_paye')
-    payment_method = models.CharField(max_length=100, blank=True, default='')
-    payment_reference = models.CharField(max_length=100, blank=True, default='')
-    # Montants
-    total_amount   = models.DecimalField(max_digits=14, decimal_places=2, default=0.00)
-    # Livraison
-    shipping_address = models.TextField(blank=True, default='')
-    locality        = models.CharField(max_length=255, blank=True, default='')
-    notes           = models.TextField(blank=True, default='')
-    # Champs opérationnels conservés de l'ancien contrat frontend. Ils sont
-    # désormais persistés dans PostgreSQL via Django, pas dans Supabase.
-    shipment_transporter = models.CharField(max_length=150, blank=True, default='')
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    order_number = models.TextField(unique=True)
+    client = models.TextField()
+    client_type = models.TextField(choices=CLIENT_TYPE_CHOICES)
+    status = models.TextField(choices=STATUS_CHOICES, default='en_attente')
+    total = models.IntegerField(default=0)
+    notes = models.TextField(null=True, blank=True)
+    pays = models.ForeignKey(Pays, on_delete=models.PROTECT, related_name='orders')
+    created_by = models.UUIDField(null=True, blank=True, db_index=True)
+    created_by_role = models.TextField(null=True, blank=True)
+
+    # Localité de livraison
+    locality_region = models.TextField(null=True, blank=True)
+    locality_prefecture = models.TextField(null=True, blank=True)
+    locality_commune = models.TextField(null=True, blank=True)
+    locality_canton = models.TextField(null=True, blank=True)
+    locality_name = models.TextField(null=True, blank=True)
+
+    # Circuit de validation DO → Ventes
+    validation_do_at = models.DateTimeField(null=True, blank=True)
+    validation_do_by = models.UUIDField(null=True, blank=True)
+    validation_do_by_name = models.TextField(null=True, blank=True)
+    validation_ventes_at = models.DateTimeField(null=True, blank=True)
+    validation_ventes_by = models.UUIDField(null=True, blank=True)
+    validation_ventes_by_name = models.TextField(null=True, blank=True)
+
+    # Paiement (soumis par le client, validé par la comptabilité)
+    payment_status = models.TextField(choices=PAYMENT_STATUS_CHOICES, default='en_attente')
+    payment_method = models.TextField(null=True, blank=True)
+    payment_operator = models.TextField(null=True, blank=True)
+    payment_phone = models.TextField(null=True, blank=True)
+    payment_reference = models.TextField(null=True, blank=True)
+    payment_submitted_at = models.DateTimeField(null=True, blank=True)
+    payment_validated_at = models.DateTimeField(null=True, blank=True)
+    payment_validated_by = models.TextField(null=True, blank=True)
+
+    # Expédition et livraison
+    delivery_date = models.TextField(null=True, blank=True)
+    shipment_transporter = models.TextField(null=True, blank=True)
     shipped_at = models.DateTimeField(null=True, blank=True)
     shipped_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
-        related_name='shipped_orders'
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='shipped_orders',
+        db_column='shipped_by',
     )
-    delivery_confirmation_status = models.CharField(max_length=30, blank=True, default='')
-    delivery_confirmation_note = models.TextField(blank=True, default='')
-    delivery_photo_url = models.CharField(max_length=500, blank=True, default='')
+    delivery_confirmation_status = models.TextField(null=True, blank=True)
+    delivery_confirmation_note = models.TextField(null=True, blank=True)
+    delivery_photo_url = models.TextField(null=True, blank=True)
     delivery_confirmed_at = models.DateTimeField(null=True, blank=True)
-    # Horodatages de validation
-    validated_at    = models.DateTimeField(null=True, blank=True)
-    created_at      = models.DateTimeField(auto_now_add=True)
-    updated_at      = models.DateTimeField(auto_now=True)
+
+    created_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'orders'
+        ordering = ['-created_at']
 
     def save(self, *args, **kwargs):
-        # Génération automatique du numéro de commande à la création
         if not self.order_number:
-            # Boucle de sécurité contre les collisions (très rares)
-            candidate = generate_order_number()
-            while Order.objects.filter(order_number=candidate).exists():
-                candidate = generate_order_number()
-            self.order_number = candidate
+            self.order_number = generate_order_number(self.pays_id)
         super().save(*args, **kwargs)
 
     def __str__(self):
-        return f"Commande {self.order_number} ({self.get_status_display()})"
+        return f"Commande {self.order_number} ({self.status})"
+
+
+def generate_order_number(pays_id):
+    """Même format que le front : CMD-<PAYS>-<horodatage base 36>."""
+    millis = int(timezone.now().timestamp() * 1000)
+    digits = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+    encoded = ''
+    while millis:
+        millis, rest = divmod(millis, 36)
+        encoded = digits[rest] + encoded
+    suffix = uuid.uuid4().hex[:3].upper()
+    return f"CMD-{(pays_id or 'XX').upper()}-{encoded}{suffix}"
 
 
 class OrderItem(models.Model):
-    id           = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    order        = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='items')
-    product      = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='order_items')
-    # product_name dénormalisé pour garder le nom même si le produit change
-    product_name = models.CharField(max_length=255, blank=True, default='')
-    quantity     = models.IntegerField(default=1)
-    unit_price   = models.DecimalField(max_digits=12, decimal_places=2)
-    total_price  = models.DecimalField(max_digits=14, decimal_places=2, default=0)
-    voucher_formule = models.CharField(max_length=100, null=True, blank=True)
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='order_items')
+    product = models.ForeignKey(Product, on_delete=models.SET_NULL, null=True, blank=True, related_name='order_items')
+    product_name = models.TextField()
+    quantity = models.IntegerField()
+    unit_price = models.IntegerField()
+    voucher_formule = models.CharField(max_length=20, choices=VOUCHER_FORMULE_CHOICES, null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
 
-    def save(self, *args, **kwargs):
-        # Calcul automatique du total
-        self.total_price = self.unit_price * self.quantity
-        # Dénormalisation du nom produit
-        if not self.product_name and self.product_id:
-            self.product_name = self.product.name
-        super().save(*args, **kwargs)
+    class Meta:
+        db_table = 'order_items'
 
     def __str__(self):
-        return f"{self.quantity}x {self.product_name or self.product.name} (commande {self.order.order_number})"
+        return f"{self.quantity} x {self.product_name}"
 
 
 class Voucher(models.Model):
-    FORMULE_CHOICES = [
-        ('friendly', 'Friendly'),
-        ('queen',    'Queen'),
-        ('king',     'King'),
-    ]
-
+    """public.vouchers : vouchers importés, puis attribués à un utilisateur ou une commande."""
     STATUS_CHOICES = [
         ('disponible', 'Disponible'),
         ('attribue',   'Attribué'),
         ('utilise',    'Utilisé'),
-        ('expire',     'Expiré'),
     ]
 
-    id             = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    code           = models.CharField(max_length=100, unique=True)  # voucher_number
-    secret_number  = models.CharField(max_length=100, blank=True, default='')
-    formule        = models.CharField(max_length=50, choices=FORMULE_CHOICES)
-    duree_mois     = models.IntegerField(default=1)
-    order_item     = models.ForeignKey(OrderItem, on_delete=models.SET_NULL, null=True, blank=True, related_name='vouchers')
-    pays           = models.ForeignKey(Country, on_delete=models.CASCADE, related_name='vouchers')
-    status         = models.CharField(max_length=50, choices=STATUS_CHOICES, default='disponible')
-    used_by        = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
-        null=True, blank=True, related_name='used_vouchers'
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    voucher_number = models.TextField(unique=True)
+    secret_number = models.TextField()
+    value = models.IntegerField(default=0)
+    expiration_date = models.DateField()
+    formule = models.CharField(max_length=20, choices=VOUCHER_FORMULE_CHOICES)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='disponible')
+    pays = models.ForeignKey(Pays, on_delete=models.PROTECT, null=True, blank=True, related_name='vouchers')
+    assigned_to_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='vouchers',
     )
-    used_at        = models.DateTimeField(null=True, blank=True)
-    expiration_date = models.DateTimeField(null=True, blank=True)
-    created_at     = models.DateTimeField(auto_now_add=True)
+    assigned_order = models.ForeignKey(
+        Order, on_delete=models.SET_NULL, null=True, blank=True, related_name='vouchers',
+    )
+    assigned_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'vouchers'
+        indexes = [
+            models.Index(fields=['formule', 'status'], name='idx_vouchers_formule_status'),
+            models.Index(fields=['expiration_date'], name='idx_vouchers_expiration'),
+        ]
 
     def __str__(self):
-        return f"Voucher {self.code} ({self.get_formule_display()})"
+        return f"Voucher {self.voucher_number} ({self.formule})"

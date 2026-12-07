@@ -1,4 +1,5 @@
 from django.contrib import admin
+
 from .models import Order, OrderItem, Voucher
 
 
@@ -9,14 +10,14 @@ class OrderItemInline(admin.TabularInline):
 
 @admin.register(Order)
 class OrderAdmin(admin.ModelAdmin):
-    list_display = ('order_number', 'user', 'pays', 'status', 'total_amount', 'created_at')
-    list_filter = ('status', 'pays')
-    search_fields = ('order_number', 'user__email')
+    list_display = ('order_number', 'client', 'client_type', 'pays', 'status', 'payment_status', 'total', 'created_at')
+    list_filter = ('status', 'payment_status', 'client_type', 'pays')
+    search_fields = ('order_number', 'client')
     inlines = [OrderItemInline]
 
 
 @admin.register(Voucher)
 class VoucherAdmin(admin.ModelAdmin):
-    list_display = ('code', 'formule', 'duree_mois', 'pays', 'status', 'used_by', 'created_at')
+    list_display = ('voucher_number', 'formule', 'value', 'status', 'pays', 'assigned_to_user', 'expiration_date')
     list_filter = ('status', 'formule', 'pays')
-    search_fields = ('code',)
+    search_fields = ('voucher_number',)
