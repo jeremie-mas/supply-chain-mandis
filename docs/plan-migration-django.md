@@ -24,9 +24,11 @@ Emails (réinitialisation de mot de passe, invitations) : **Brevo** (SMTP `smtp-
 
 Restent à trancher : **l'hébergement en production** de PostgreSQL et des fichiers (S3/MinIO ou disque), et le **mode de temps réel** (voir le bloc 3 : WebSocket avec Redis, ou rafraîchissement automatique sans serveur supplémentaire).
 
-## Prérequis
+## Données existantes : non reprises (décision du 2026-12-07)
 
-Le projet Supabase distant a été **réactivé** le 2026-12-07. Pour la migration des données (bloc 7), il faudra son mot de passe de base de données ; d'ici là, faire une sauvegarde complète (`supabase db dump` + export des 3 buckets), car une nouvelle mise en pause prolongée peut rendre la restauration impossible.
+Les données de Supabase **ne sont pas migrées** : Django démarre sur une base neuve, initialisée par `manage.py seed_data` (pays, produits, prix, droits des modules, compte administrateur), puis les utilisateurs sont recréés depuis l'administration. Le projet Supabase distant n'est plus nécessaire et peut être arrêté dès maintenant (l'application actuelle, encore branchée dessus, cessera alors de fonctionner jusqu'à la bascule).
+
+Seuls les fichiers de `supabase/migrations/` restent utiles jusqu'au bloc 6 : ils servent de référence locale pour les comparaisons automatiques (`replay_supabase`, `check_rls_parity`, `check_business_parity`), sans connexion à Supabase.
 
 ## Principes
 
@@ -54,10 +56,10 @@ Les 25 étapes d'origine (tableaux A, B, C ci-dessous, gardés comme référence
 | 3 | Fichiers : documents, avatars, photos de livraison et d'abonnement (upload, téléchargement authentifié, liens temporaires), backend et écrans | A6, B8 | 2,5 j |
 | 4 | Temps réel, notifications et activité, tableau de bord, rapports, recherche, assistant IA, backend et écrans | A7, A8, B9, B10 | 3–4 j |
 | 5 | Front : stock, décodeurs, vouchers, commandes, paiements, livraisons, abonnements, boutiques | B4, B5, B6, B7 | 5 j |
-| 6 | Retrait de Supabase du code (`grep -r supabase src` = 0) et passage final des comparaisons de parité | B11, A9 | 0,5 j |
-| 7 | Migration des données, répétition à blanc, mise en production, jour J | C1, C2, C3, C4 | 4–5 j |
+| 6 | Passage final des comparaisons de parité, puis retrait de Supabase du code et du dépôt (`grep -r supabase src` = 0, dossier `supabase/` supprimé, outils de comparaison retirés) | B11, A9 | 0,5 j |
+| 7 | Mise en production : configuration, déploiement, recette de tous les écrans avec chaque rôle, création des comptes (sans reprise des données Supabase) | C2, C3, C4 | 2–3 j |
 
-**Total restant : environ 22 à 24 jours** (estimations « humaines » d'origine ; le rythme réel est plus rapide).
+**Total restant : environ 20 à 22 jours** (estimations « humaines » d'origine ; le rythme réel est plus rapide).
 
 Bloc 4, choix à faire en y arrivant : le temps réel par WebSocket (Django Channels + Redis, comme Supabase) ou un rafraîchissement automatique des écrans toutes les quelques secondes (plus simple à héberger, sans Redis).
 
@@ -183,7 +185,7 @@ Aujourd'hui : 35 fichiers, 118 `supabase.from`, 12 `auth`, 12 `storage`, 6 `chan
 
 | # | Étape | Contenu | Est. |
 |---|---|---|---|
-| C1 | Script de migration des données | Export Supabase → import Django, dans l'ordre des dépendances (pays → utilisateurs → produits → stock → commandes → lignes → paiements → vouchers/décodeurs → abonnements → documents → journaux). UUID conservés, hash bcrypt conservés, fichiers copiés et chemins réécrits. | 2 j |
+| C1 | ~~Script de migration des données~~ (abandonné : pas de reprise des données) | Export Supabase → import Django, dans l'ordre des dépendances (pays → utilisateurs → produits → stock → commandes → lignes → paiements → vouchers/décodeurs → abonnements → documents → journaux). UUID conservés, hash bcrypt conservés, fichiers copiés et chemins réécrits. | 2 j |
 | C2 | Répétition à blanc | Migration complète sur une copie, puis recette de tous les écrans avec chaque rôle. | 1–2 j |
 | C3 | Production | `DEBUG=False`, Gunicorn + Daphne (WebSocket), proxy `/api` et `/ws` dans `nginx.conf`, Dockerfile backend, Redis, stockage fichiers. | 1–2 j |
 | C4 | Jour J | Gel des écritures Supabase → migration finale → déploiement du front Django → vérifications → Supabase en lecture seule pendant quelques semaines, puis arrêt. | 0,5 j |
@@ -194,7 +196,7 @@ Aujourd'hui : 35 fichiers, 118 `supabase.from`, 12 `auth`, 12 `storage`, 6 `chan
 
 ## Total
 
-Estimation d'origine : 44 à 50 jours. Après les étapes A0 à A4 et le regroupement en blocs : **environ 22 à 24 jours restants**.
+Estimation d'origine : 44 à 50 jours. Après les étapes A0 à A4, le regroupement en blocs et l'abandon de la reprise des données : **environ 20 à 22 jours restants**.
 
 ## Points d'attention
 
