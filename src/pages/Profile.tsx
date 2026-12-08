@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { ROLES_CONFIG, type UserRole } from '@/types/auth';
 import { hasNewWorldBranding } from '@/lib/roles';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -84,15 +84,15 @@ const Profile = () => {
       const ext = file.name.split('.').pop();
       const filePath = `${user.id}/avatar.${ext}`;
 
-      const { error: uploadError } = await supabase.storage
+      const { error: uploadError } = await backend.storage
         .from('avatars')
         .upload(filePath, file, { upsert: true });
       if (uploadError) throw uploadError;
 
-      const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(filePath);
+      const { data: { publicUrl } } = backend.storage.from('avatars').getPublicUrl(filePath);
       const avatarUrl = `${publicUrl}?t=${Date.now()}`;
 
-      const { error: updateError } = await supabase
+      const { error: updateError } = await backend
         .from('profiles')
         .update({ avatar_url: avatarUrl })
         .eq('user_id', user.id);
@@ -111,7 +111,7 @@ const Profile = () => {
     if (!user) return;
     setSavingProfile(true);
     try {
-      const { error } = await supabase
+      const { error } = await backend
         .from('profiles')
         .update({
           first_name: firstName,
@@ -141,7 +141,7 @@ const Profile = () => {
     }
     setSavingPassword(true);
     try {
-      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      const { error } = await backend.auth.updateUser({ password: newPassword });
       if (error) throw error;
       toast({ title: 'Mot de passe modifié', description: 'Votre mot de passe a été mis à jour avec succès.' });
       setNewPassword('');

@@ -1,5 +1,5 @@
 import { useState, useCallback } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { useAuth } from '@/contexts/AuthContext';
 
 export interface SearchResult {
@@ -27,13 +27,13 @@ export function useGlobalSearch() {
 
     const [ordersRes, productsRes, documentsRes] = await Promise.all([
       (() => {
-        let qb = supabase.from('orders').select('id, order_number, client, status, pays_id').or(`order_number.ilike.${q},client.ilike.${q}`).limit(5);
+        let qb = backend.from('orders').select('id, order_number, client, status, pays_id').or(`order_number.ilike.${q},client.ilike.${q}`).limit(5);
         if (paysFilter) qb = qb.eq('pays_id', paysFilter);
         return qb;
       })(),
       // Produits communs à tous les pays : pas de filtre par pays.
-      supabase.from('products').select('id, name, reference, category, pays_id').or(`name.ilike.${q},reference.ilike.${q}`).limit(5),
-      supabase.from('documents').select('id, name, category').ilike('name', q).limit(5),
+      backend.from('products').select('id, name, reference, category, pays_id').or(`name.ilike.${q},reference.ilike.${q}`).limit(5),
+      backend.from('documents').select('id, name, category').ilike('name', q).limit(5),
     ]);
 
     const items: SearchResult[] = [];

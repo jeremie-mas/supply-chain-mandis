@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRealtimeSettings } from '@/hooks/useRealtimeSync';
 import { isGlobalRole } from '@/lib/roles';
@@ -88,11 +88,11 @@ export function useModuleAccess() {
 
   const fetchAccess = useCallback(async () => {
     const promises: Promise<any>[] = [
-      supabase.from('module_access').select('role, module_key, is_enabled'),
+      backend.from('module_access').select('role, module_key, is_enabled'),
     ];
     if (user?.id) {
       promises.push(
-        supabase
+        backend
           .from('view_settings')
           .select('column_key, is_visible')
           .eq('module_key', 'app_modules')
@@ -148,7 +148,7 @@ export function useViewSettings(moduleKey: string) {
 
   const fetchSettings = useCallback(async () => {
     if (!user || !moduleKey) return;
-    const { data } = await supabase
+    const { data } = await backend
       .from('view_settings')
       .select('role, module_key, column_key, is_visible, user_id')
       .eq('module_key', moduleKey);

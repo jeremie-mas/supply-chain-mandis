@@ -1,8 +1,8 @@
 """
 Tests de l'étape A3 au niveau de l'API : les vues appliquent les policies RLS.
 
-La parité complète (2 380 cas, 17 utilisateurs × 20 tables × 4 actions) est vérifiée
-contre le vrai PostgreSQL Supabase par `manage.py check_rls_parity` ; ces tests couvrent
+La parité complète (2 380 cas, 17 utilisateurs × 20 tables × 4 actions) a été vérifiée
+contre le PostgreSQL Supabase rejoué jusqu'au bloc 6 (outil retiré le 2026-12-08) ; ces tests couvrent
 le branchement des policies dans les vues et les écarts de comportement voulus.
 """
 from django.contrib.auth import get_user_model

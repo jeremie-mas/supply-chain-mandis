@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Loader2, MapPin } from 'lucide-react';
@@ -43,7 +43,7 @@ export default function LocalitySelector({ paysId = 'tg', zones = [], value, onC
       let from = 0;
       const size = 1000;
       while (true) {
-        const { data, error } = await supabase
+        const { data, error } = await backend
           .from('localities')
           .select('region,prefecture,commune,canton,localite')
           .eq('pays_id', paysId)
@@ -161,7 +161,7 @@ export function CommercialTerrainLocalitySelector({ paysId, userId, value, onCha
       let all: Row[] = [];
       let from = 0;
       while (true) {
-        const { data, error } = await supabase
+        const { data, error } = await backend
           .from('localities')
           .select('region,prefecture,commune,canton,localite')
           .eq('pays_id', paysId)

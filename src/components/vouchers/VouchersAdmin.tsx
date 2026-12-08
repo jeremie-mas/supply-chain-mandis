@@ -3,7 +3,7 @@ import * as XLSX from 'xlsx';
 import { useAuth } from '@/contexts/AuthContext';
 import { PAYS_LIST } from '@/types/auth';
 import { logActivity } from '@/lib/activityLogger';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,7 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Ticket, Search, Plus, CheckCircle2, UserCheck, Hourglass, Upload, Loader2 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import type { Tables, TablesInsert } from '@/integrations/supabase/types';
+import type { Tables, TablesInsert } from '@/lib/database.types';
 
 type Voucher = Tables<'vouchers'>;
 type Formule = Voucher['formule'];
@@ -159,7 +159,7 @@ const VouchersAdmin = () => {
   // Liste paginée + filtrée côté serveur (évite la limite de 1000 lignes).
   const fetchVouchers = async () => {
     setLoading(true);
-    let query = supabase.from('vouchers').select('*', { count: 'exact' }).order('expiration_date', { ascending: true });
+    let query = backend.from('vouchers').select('*', { count: 'exact' }).order('expiration_date', { ascending: true });
     if (selectedPaysId !== 'all') query = query.eq('pays_id', selectedPaysId);
     if (formuleFilter !== 'all') query = query.eq('formule', formuleFilter as Formule);
     if (statusFilter !== 'all') query = query.eq('status', statusFilter as Status);
@@ -175,7 +175,7 @@ const VouchersAdmin = () => {
   // KPI = comptages exacts côté serveur, selon la catégorie sélectionnée.
   const fetchKpis = async () => {
     const mk = (status?: Status) => {
-      let q = supabase.from('vouchers').select('id', { count: 'exact', head: true });
+      let q = backend.from('vouchers').select('id', { count: 'exact', head: true });
       if (selectedPaysId !== 'all') q = q.eq('pays_id', selectedPaysId);
       if (formuleFilter !== 'all') q = q.eq('formule', formuleFilter as Formule);
       if (status) q = q.eq('status', status);
@@ -210,12 +210,12 @@ const VouchersAdmin = () => {
       formule: form.formule,
       pays_id: form.pays_id || (selectedPaysId !== 'all' ? selectedPaysId : (user?.paysId || null)),
     };
-    const { data: createdVoucher, error } = await supabase.from('vouchers').insert(insert).select().single();
+    const { data: createdVoucher, error } = await backend.from('vouchers').insert(insert).select().single();
     if (error) {
       toast({ title: 'Erreur', description: error.message, variant: 'destructive' });
     } else {
       // Enregistrement de l'entrée de stock correspondante
-      const { data: prodData } = await supabase
+      const { data: prodData } = await backend
         .from('products')
         .select('*');
       
@@ -225,7 +225,7 @@ const VouchersAdmin = () => {
 
       // Création automatique du produit Voucher si inexistant
       if (!voucherProd) {
-        const { data: newProd } = await supabase.from('products').insert({
+        const { data: newProd } = await backend.from('products').insert({
           name: `Voucher ${FORMULE_LABELS[form.formule] || form.formule}`,
           reference: `VOUCHER-${form.formule.toUpperCase()}`,
           category: 'Voucher',
@@ -240,7 +240,7 @@ const VouchersAdmin = () => {
 
       if (voucherProd) {
         const userName = user ? `${user.firstName} ${user.lastName}` : 'Admin';
-        await supabase.from('stock_movements').insert({
+        await backend.from('stock_movements').insert({
           product_id: voucherProd.id,
           type: 'entree',
           quantite: 1,
@@ -250,7 +250,7 @@ const VouchersAdmin = () => {
           pays_id: effectivePaysId,
         });
 
-        const { data: existStock } = await supabase
+        const { data: existStock } = await backend
           .from('stock')
           .select('id, quantite')
           .eq('product_id', voucherProd.id)
@@ -258,9 +258,9 @@ const VouchersAdmin = () => {
           .maybeSingle();
 
         if (existStock) {
-          await supabase.from('stock').update({ quantite: existStock.quantite + 1 }).eq('id', existStock.id);
+          await backend.from('stock').update({ quantite: existStock.quantite + 1 }).eq('id', existStock.id);
         } else {
-          await supabase.from('stock').insert({ product_id: voucherProd.id, pays_id: effectivePaysId, quantite: 1, entrepot: 'Entrepôt principal' });
+          await backend.from('stock').insert({ product_id: voucherProd.id, pays_id: effectivePaysId, quantite: 1, entrepot: 'Entrepôt principal' });
         }
       }
 
@@ -353,7 +353,7 @@ const VouchersAdmin = () => {
       }
 
       if (!vouchersToUpsert.length) throw new Error('Aucun voucher valide trouvé dans le fichier. Veuillez vérifier que le fichier contient une colonne pour les numéros de voucher.');
-      const { error } = await supabase.from('vouchers').upsert(vouchersToUpsert, { onConflict: 'voucher_number' });
+      const { error } = await backend.from('vouchers').upsert(vouchersToUpsert, { onConflict: 'voucher_number' });
       if (error) throw error;
 
       // ── Liaison directe de l'import aux entrées de stock ──
@@ -363,7 +363,7 @@ const VouchersAdmin = () => {
       }
 
       // Charger tous les produits existants
-      const { data: allProds } = await supabase.from('products').select('*');
+      const { data: allProds } = await backend.from('products').select('*');
       const userName = user ? `${user.firstName} ${user.lastName}` : 'Admin';
 
       let mvtErrCount = 0;
@@ -377,7 +377,7 @@ const VouchersAdmin = () => {
 
         // 2. Si vraiment aucun produit disponible, essayer d'en créer un via upsert
         if (!product) {
-          const { data: upserted, error: upsertErr } = await supabase
+          const { data: upserted, error: upsertErr } = await backend
             .from('products')
             .upsert({
               name: `Voucher ${FORMULE_LABELS[formule] || formule}`,
@@ -402,7 +402,7 @@ const VouchersAdmin = () => {
 
         // 3. Insérer le mouvement de stock — même si product est null on essaie
         if (product?.id) {
-          const { error: mvtErr } = await supabase.from('stock_movements').insert({
+          const { error: mvtErr } = await backend.from('stock_movements').insert({
             product_id: product.id,
             type: 'entree',
             quantite: count,
@@ -418,7 +418,7 @@ const VouchersAdmin = () => {
           }
 
           // 4. Mise à jour ou création du stock
-          const { data: existingStock } = await supabase
+          const { data: existingStock } = await backend
             .from('stock')
             .select('id, quantite')
             .eq('product_id', product.id)
@@ -426,12 +426,12 @@ const VouchersAdmin = () => {
             .maybeSingle();
 
           if (existingStock) {
-            await supabase
+            await backend
               .from('stock')
               .update({ quantite: existingStock.quantite + count })
               .eq('id', existingStock.id);
           } else {
-            await supabase.from('stock').insert({
+            await backend.from('stock').insert({
               product_id: product.id,
               pays_id: effectivePaysId,
               quantite: count,

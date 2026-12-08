@@ -3,7 +3,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { PAYS_LIST } from '@/types/auth';
 import { isGlobalRole } from '@/lib/roles';
 import { useViewSettings } from '@/hooks/useModuleAccess';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -38,8 +38,8 @@ const Reports = () => {
 
   useEffect(() => {
     const loadReports = async () => {
-      let ordersQuery = supabase.from('orders').select('id, order_number, client, total, status, payment_status, payment_method, payment_submitted_at, created_at, pays_id').order('created_at', { ascending: false });
-      let stockQuery = supabase.from('stock').select('quantite, seuil_min, entrepot, pays_id, products(reference, name, category)');
+      let ordersQuery = backend.from('orders').select('id, order_number, client, total, status, payment_status, payment_method, payment_submitted_at, created_at, pays_id').order('created_at', { ascending: false });
+      let stockQuery = backend.from('stock').select('quantite, seuil_min, entrepot, pays_id, products(reference, name, category)');
       // Filtrer automatiquement par pays si l'utilisateur est un rôle pays et n'a pas accès global
       if (!isGlobalRole(user?.role) && user?.paysId) {
         ordersQuery = ordersQuery.eq('pays_id', user.paysId);

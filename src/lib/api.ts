@@ -1,11 +1,11 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { supabase } from '@/integrations/supabase/client';
-import type { Tables, TablesInsert, TablesUpdate } from '@/integrations/supabase/types';
+import { backend } from '@/lib/backend';
+import type { Tables, TablesInsert, TablesUpdate } from '@/lib/database.types';
 
 // ---------- Products ----------
 /** Fetch all active products */
 const fetchProducts = async (): Promise<Tables<'products'>[]> => {
-  const { data, error } = await supabase.from('products').select('*').eq('is_active', true);
+  const { data, error } = await backend.from('products').select('*').eq('is_active', true);
   if (error) throw error;
   return data as Tables<'products'>[];
 };
@@ -24,7 +24,7 @@ export const useCreateProduct = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (newProduct: TablesInsert<'products'>) => {
-      const { data, error } = await supabase.from('products').insert(newProduct).select().single();
+      const { data, error } = await backend.from('products').insert(newProduct).select().single();
       if (error) throw error;
       return data as Tables<'products'>;
     },
@@ -39,7 +39,7 @@ export const useUpdateProduct = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, updates }: { id: string; updates: TablesUpdate<'products'> }) => {
-      const { data, error } = await supabase.from('products').update(updates).eq('id', id).select().single();
+      const { data, error } = await backend.from('products').update(updates).eq('id', id).select().single();
       if (error) throw error;
       return data as Tables<'products'>;
     },
@@ -54,7 +54,7 @@ export const useDeleteProduct = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from('products').delete().eq('id', id);
+      const { error } = await backend.from('products').delete().eq('id', id);
       if (error) throw error;
       return id;
     },
@@ -67,7 +67,7 @@ export const useDeleteProduct = () => {
 // ---------- Orders ----------
 /** Fetch orders based on selected country and user role */
 export const fetchOrders = async (selectedPaysId: string, user: any, isSelfOrderer: boolean) => {
-  let query = supabase.from('orders').select('*, order_items(*)').order('created_at', { ascending: false });
+  let query = backend.from('orders').select('*, order_items(*)').order('created_at', { ascending: false });
   if (selectedPaysId !== 'all') query = query.eq('pays_id', selectedPaysId);
   if (isSelfOrderer && user) query = query.eq('created_by', user.id);
   const { data, error } = await query;
@@ -91,9 +91,9 @@ export const useCreateOrder = () => {
   return useMutation({
     mutationFn: async (payload: any) => {
       const { orderData, items } = payload;
-      const { data: order, error } = await supabase.from('orders').insert(orderData).select().single();
+      const { data: order, error } = await backend.from('orders').insert(orderData).select().single();
       if (error) throw error;
-      const { error: itemsError } = await supabase.from('order_items').insert(items.map((i: any) => ({ ...i, order_id: order.id })));
+      const { error: itemsError } = await backend.from('order_items').insert(items.map((i: any) => ({ ...i, order_id: order.id })));
       if (itemsError) throw itemsError;
       return order;
     },

@@ -32,7 +32,7 @@ const MOBILE_MONEY_LABELS: Record<string, string> = {
   wave: 'Wave',
 };
 import { useToast } from '@/hooks/use-toast';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { useAuth } from '@/contexts/AuthContext';
 import { PAY_BEFORE_DELIVERY_ROLES, DELIVER_BEFORE_PAY_ROLES, CAN_DEFER_PAYMENT_ROLES } from '@/lib/orderFlow';
 import { isFieldPartnerRole } from '@/lib/roles';
@@ -166,7 +166,7 @@ const Payments = () => {
   const handleSubmitPayment = async () => {
     if (!payOrder || !payPhone.trim() || !payRef.trim()) return;
     setPaySubmitting(true);
-    const { error } = await supabase.from('orders').update({
+    const { error } = await backend.from('orders').update({
       payment_method: 'mobile_money',
       payment_operator: payOperator,
       payment_phone: payPhone.trim(),
@@ -196,13 +196,13 @@ const Payments = () => {
     if (!payOrder || !bordereauFile) return;
     setPaySubmitting(true);
     const path = `payments/${payOrder.id}-${Date.now()}-${bordereauFile.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-    const { error: upErr } = await supabase.storage.from('documents').upload(path, bordereauFile, { upsert: false });
+    const { error: upErr } = await backend.storage.from('documents').upload(path, bordereauFile, { upsert: false });
     if (upErr) {
       setPaySubmitting(false);
       toast({ title: 'Upload échoué', description: upErr.message, variant: 'destructive' });
       return;
     }
-    const { error } = await supabase.from('orders').update({
+    const { error } = await backend.from('orders').update({
       payment_method: 'bordereau',
       payment_reference: path,
       payment_submitted_at: new Date().toISOString(),
@@ -239,7 +239,7 @@ const Payments = () => {
 
   const loadOrders = async () => {
     setLoading(true);
-    let q = supabase
+    let q = backend
       .from('orders')
       .select('id, order_number, client, total, pays_id, status, payment_status, payment_method, payment_operator, payment_phone, payment_reference, payment_submitted_at, payment_validated_at, payment_validated_by, notes, created_at')
       .order('payment_submitted_at', { ascending: false, nullsFirst: false })
@@ -255,11 +255,11 @@ const Payments = () => {
 
   useEffect(() => {
     loadOrders();
-    const channel = supabase
+    const channel = backend
       .channel('payments-orders')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => loadOrders())
       .subscribe();
-    return () => { supabase.removeChannel(channel); };
+    return () => { backend.removeChannel(channel); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user?.paysId, user?.id, selectedPaysId, canAccessAllCountries, isSelfOrderer]);
 
@@ -294,7 +294,7 @@ const Payments = () => {
     const order = orders.find(o => o.order_number === validateDialog.id);
     if (!order) { setSubmitting(false); return; }
     const validator = user ? `${user.firstName} ${user.lastName}`.trim() || user.email : 'Comptable';
-    const { error } = await supabase
+    const { error } = await backend
       .from('orders')
       .update({
         payment_status: 'paye',
@@ -327,7 +327,7 @@ const Payments = () => {
   const handleReject = async (p: Payment) => {
     const order = orders.find(o => o.order_number === p.id);
     if (!order) return;
-    const { error } = await supabase
+    const { error } = await backend
       .from('orders')
       .update({ payment_status: 'refuse' })
       .eq('id', order.id);

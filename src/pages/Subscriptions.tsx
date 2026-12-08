@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -62,7 +62,7 @@ export default function Subscriptions() {
 
   const load = async () => {
     setLoading(true);
-    const { data, error } = await supabase
+    const { data, error } = await backend
       .from('subscriptions')
       .select('*')
       .order('created_at', { ascending: false });
@@ -107,16 +107,16 @@ export default function Subscriptions() {
       const reason = prompt('Motif du refus ?') || 'Non spécifié';
       payload.refusal_reason = reason;
     }
-    const { error } = await supabase.from('subscriptions').update(payload).eq('id', id);
+    const { error } = await backend.from('subscriptions').update(payload).eq('id', id);
     if (error) return toast.error(error.message);
 
     // Sync voucher status
     const sub = rows.find(r => r.id === id);
     if (sub?.voucher_id) {
       if (next === 'validee') {
-        await supabase.from('vouchers').update({ status: 'utilise' }).eq('id', sub.voucher_id);
+        await backend.from('vouchers').update({ status: 'utilise' }).eq('id', sub.voucher_id);
       } else if (next === 'refusee') {
-        await supabase.from('vouchers').update({ status: 'disponible' }).eq('id', sub.voucher_id);
+        await backend.from('vouchers').update({ status: 'disponible' }).eq('id', sub.voucher_id);
       }
     }
 
@@ -228,7 +228,7 @@ export default function Subscriptions() {
                                   ? r.photo_url!.split('/subscriptions/')[1]
                                   : r.photo_url!;
                                 if (!key) return;
-                                const { data, error } = await supabase.storage.from('subscriptions').createSignedUrl(key, 60);
+                                const { data, error } = await backend.storage.from('subscriptions').createSignedUrl(key, 60);
                                 if (!error && data) window.open(data.signedUrl, '_blank');
                               }}
                               className="text-primary inline-flex items-center gap-1 text-xs"
@@ -295,7 +295,7 @@ function SubscriptionFormDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     const fetchVouchers = async () => {
       if (!user?.paysId) return;
-      const { data } = await supabase
+      const { data } = await backend
         .from('vouchers')
         .select('id, voucher_number, formule, value')
         .eq('status', 'disponible')
@@ -319,7 +319,7 @@ function SubscriptionFormDialog({ onClose }: { onClose: () => void }) {
       let photo_url: string | null = null;
       if (photo) {
         const path = `${user.id}/${Date.now()}_${photo.name.replace(/[^a-zA-Z0-9.]/g, '_')}`;
-        const { error: upErr } = await supabase.storage.from('subscriptions').upload(path, photo);
+        const { error: upErr } = await backend.storage.from('subscriptions').upload(path, photo);
         if (upErr) throw upErr;
         photo_url = path;
       }
@@ -328,7 +328,7 @@ function SubscriptionFormDialog({ onClose }: { onClose: () => void }) {
         setSubmitting(false); return;
       }
       const selectedVoucher = availableVouchers.find(v => v.id === selectedVoucherId);
-      const { error } = await supabase.from('subscriptions').insert({
+      const { error } = await backend.from('subscriptions').insert({
         kind,
         pays_id: user.paysId || 'tg',
         client_name: form.client_name,
@@ -351,7 +351,7 @@ function SubscriptionFormDialog({ onClose }: { onClose: () => void }) {
       } as any);
       if (error) throw error;
       // Marquer le voucher comme attribué
-      await supabase.from('vouchers').update({ status: 'attribue' }).eq('id', selectedVoucherId);
+      await backend.from('vouchers').update({ status: 'attribue' }).eq('id', selectedVoucherId);
       toast.success('Abonnement enregistré — en attente de validation');
       onClose();
     } catch (e: any) {

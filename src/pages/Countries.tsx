@@ -11,7 +11,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger, DialogFooter,
 } from '@/components/ui/dialog';
 import { PAYS_LIST } from '@/types/auth';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { Globe, Plus, Users, ShoppingCart, Package, Loader2 } from 'lucide-react';
 
 interface CountryStats {
@@ -30,18 +30,18 @@ const Countries = () => {
     setLoading(true);
     try {
       // Utilisateurs par pays
-      const { data: profiles } = await supabase
+      const { data: profiles } = await backend
         .from('profiles')
         .select('pays_id')
         .not('pays_id', 'is', null);
 
       // Commandes par pays (colonne: total, pas total_amount)
-      const { data: orders } = await supabase
+      const { data: orders } = await backend
         .from('orders')
         .select('pays_id, total');
 
       // Stock par pays
-      const { data: stock } = await supabase
+      const { data: stock } = await backend
         .from('stock')
         .select('pays_id, quantite')
         .not('pays_id', 'is', null);

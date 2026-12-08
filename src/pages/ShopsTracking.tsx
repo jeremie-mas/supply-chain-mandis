@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useViewSettings } from '@/hooks/useModuleAccess';
 import { PAYS_LIST } from '@/types/auth';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -69,7 +69,7 @@ const ShopsTracking = () => {
     setRlsBlocked(false);
     try {
       // 1. Récupérer les utilisateurs ayant le rôle "boutique"
-      const { data: userRoles, error: userRolesErr } = await supabase
+      const { data: userRoles, error: userRolesErr } = await backend
         .from('user_roles')
         .select('user_id, role')
         .eq('role', 'boutique');
@@ -77,7 +77,7 @@ const ShopsTracking = () => {
       const boutiqueUserIds = (userRoles || []).map(r => r.user_id);
 
       // 2. Récupérer les profils correspondants
-      let profilesQuery = supabase.from('profiles').select('*');
+      let profilesQuery = backend.from('profiles').select('*');
       if (selectedPaysId !== 'all') {
         profilesQuery = profilesQuery.eq('pays_id', selectedPaysId);
       }
@@ -86,7 +86,7 @@ const ShopsTracking = () => {
       const boutiqueProfiles = (profiles || []).filter(p => boutiqueUserIds.includes(p.user_id));
 
       // 3. Récupérer toutes les commandes liées aux boutiques
-      let ordersQuery = supabase
+      let ordersQuery = backend
         .from('orders')
         .select('*, order_items(*, products(name, category, sous_type, unite))')
         .order('created_at', { ascending: false });
@@ -97,7 +97,7 @@ const ShopsTracking = () => {
       const { data: allOrders, error: ordersErr } = await ordersQuery;
 
       // 4. Récupérer les abonnements réalisés par les boutiques
-      let subsQuery = supabase
+      let subsQuery = backend
         .from('subscriptions')
         .select('*')
         .order('created_at', { ascending: false });
@@ -107,7 +107,7 @@ const ShopsTracking = () => {
       }
       const { data: allSubs, error: subsErr } = await subsQuery;
 
-      // Détection des restrictions d'accès RLS Supabase
+      // Détection des restrictions d'accès (règles d'accès du serveur, code 42501)
       const isRlsError = (err: any) => err && (err.code === '42501' || err.message?.includes('permission') || err.message?.includes('policy'));
       if (isRlsError(profilesErr) || isRlsError(ordersErr) || isRlsError(userRolesErr)) {
         setRlsBlocked(true);
@@ -481,8 +481,8 @@ const ShopsTracking = () => {
               <Store className="h-10 w-10 mx-auto mb-3 opacity-30 text-amber-500" />
               <p className="font-medium text-foreground">Accès aux données boutiques restreint par la base de données</p>
               <p className="text-sm mt-1 opacity-70">
-                Votre profil nécessite les autorisations de lecture sur les profils et commandes dans Supabase.<br />
-                Veuillez exécuter le script SQL de mise à jour des autorisations dans votre tableau de bord Supabase.
+                Votre profil nécessite les autorisations de lecture sur les profils et commandes.<br />
+                Contactez un administrateur pour vérifier les accès de votre rôle.
               </p>
             </div>
           ) : filteredBoutiques.length === 0 ? (

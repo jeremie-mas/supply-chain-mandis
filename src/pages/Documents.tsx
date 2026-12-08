@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
 import { PAYS_LIST } from '@/types/auth';
 import { isGlobalRole } from '@/lib/roles';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -66,7 +66,7 @@ const Documents = () => {
 
   const fetchDocuments = async () => {
     setLoading(true);
-    let query = supabase.from('documents').select('*').order('created_at', { ascending: false });
+    let query = backend.from('documents').select('*').order('created_at', { ascending: false });
     if (selectedPaysId !== 'all') query = query.eq('pays_id', selectedPaysId);
     const { data, error } = await query;
     if (error) toast({ title: 'Erreur', description: error.message, variant: 'destructive' });
@@ -89,7 +89,7 @@ const Documents = () => {
     const ext = uploadFile.name.split('.').pop();
     const filePath = `${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
 
-    const { error: storageError } = await supabase.storage
+    const { error: storageError } = await backend.storage
       .from('documents')
       .upload(filePath, uploadFile);
 
@@ -99,7 +99,7 @@ const Documents = () => {
       return;
     }
 
-    const { error: dbError } = await supabase.from('documents').insert({
+    const { error: dbError } = await backend.from('documents').insert({
       name: uploadName,
       file_path: filePath,
       file_size: uploadFile.size,
@@ -125,7 +125,7 @@ const Documents = () => {
   };
 
   const handleDownload = async (doc: DocumentRow) => {
-    const { data, error } = await supabase.storage.from('documents').createSignedUrl(doc.file_path, 60);
+    const { data, error } = await backend.storage.from('documents').createSignedUrl(doc.file_path, 60);
     if (error || !data) {
       toast({ title: 'Erreur', description: error?.message || 'Lien indisponible', variant: 'destructive' });
       return;
@@ -134,12 +134,12 @@ const Documents = () => {
   };
 
   const handleDelete = async (doc: DocumentRow) => {
-    const { error: storageErr } = await supabase.storage.from('documents').remove([doc.file_path]);
+    const { error: storageErr } = await backend.storage.from('documents').remove([doc.file_path]);
     if (storageErr) {
       toast({ title: 'Erreur', description: storageErr.message, variant: 'destructive' });
       return;
     }
-    const { error: dbErr } = await supabase.from('documents').delete().eq('id', doc.id);
+    const { error: dbErr } = await backend.from('documents').delete().eq('id', doc.id);
     if (dbErr) toast({ title: 'Erreur', description: dbErr.message, variant: 'destructive' });
     else {
       toast({ title: 'Document supprimé' });

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -47,7 +47,7 @@ export default function CommercialZonesDialog({ open, onClose, userId, userName,
     (async () => {
       setLoading(true);
       const [{ data: z }, locs] = await Promise.all([
-        supabase.from('commercial_zones').select('*').eq('user_id', userId),
+        backend.from('commercial_zones').select('*').eq('user_id', userId),
         fetchAllRows(paysId),
       ]);
       setZones((z as Zone[]) || []);
@@ -76,7 +76,7 @@ export default function CommercialZonesDialog({ open, onClose, userId, userName,
       canton: level === 'canton' ? canton : null,
       created_by: user?.id,
     };
-    const { data, error } = await supabase.from('commercial_zones').insert(payload).select().single();
+    const { data, error } = await backend.from('commercial_zones').insert(payload).select().single();
     setSaving(false);
     if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
     setZones(prev => [...prev, data as Zone]);
@@ -85,7 +85,7 @@ export default function CommercialZonesDialog({ open, onClose, userId, userName,
   };
 
   const removeZone = async (id: string) => {
-    const { error } = await supabase.from('commercial_zones').delete().eq('id', id);
+    const { error } = await backend.from('commercial_zones').delete().eq('id', id);
     if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
     setZones(prev => prev.filter(z => z.id !== id));
   };
@@ -182,7 +182,7 @@ async function fetchAllRows(paysId: string): Promise<Row[]> {
   let from = 0;
   const size = 1000;
   while (true) {
-    const { data, error } = await supabase
+    const { data, error } = await backend
       .from('localities')
       .select('region,prefecture,commune,canton')
       .eq('pays_id', paysId)

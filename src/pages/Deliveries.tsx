@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { useViewSettings } from '@/hooks/useModuleAccess';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { useToast } from '@/hooks/use-toast';
 import { CAN_DEFER_PAYMENT_ROLES, requiresPaymentBeforeExpedition } from '@/lib/orderFlow';
 import { isFieldPartnerRole, isGlobalRole } from '@/lib/roles';
@@ -165,7 +165,7 @@ const Deliveries = () => {
 
   const canDeferPayment = !!user && CAN_DEFER_PAYMENT_ROLES.includes(user.role as any);
 
-  // Field user: real orders from supabase
+  // Field user: real orders from backend
   const [fieldOrders, setFieldOrders] = useState<FieldOrder[]>([]);
   const [fieldLoading, setFieldLoading] = useState(false);
 
@@ -186,7 +186,7 @@ const Deliveries = () => {
   const fetchFieldOrders = async () => {
     if (!user) return;
     setFieldLoading(true);
-    const { data } = await supabase
+    const { data } = await backend
       .from('orders')
       .select('id, order_number, total, status, payment_status, created_at, delivery_confirmation_status, pays_id, order_items(id, product_name, quantity, product_id, products(name, category, sous_type))')
       .eq('created_by', user.id)
@@ -199,7 +199,7 @@ const Deliveries = () => {
     setShipLoading(true);
     // Validations DO/Ventes optionnelles : la logistique voit aussi les
     // commandes non encore validées (en_attente, validee_do).
-    let query = supabase
+    let query = backend
       .from('orders')
       .select('id, order_number, client, total, status, payment_status, created_by_role, created_at, locality_region, locality_prefecture, locality_name, pays_id, order_items(id, product_name, quantity, product_id, products(name, category, sous_type))')
       .in('status', ['en_attente', 'validee_do', 'validee_ventes', 'en_preparation', 'en_livraison', 'livree'])
@@ -214,19 +214,19 @@ const Deliveries = () => {
   useEffect(() => {
     if (!isSelfOrderer) return;
     fetchFieldOrders();
-    const ch = supabase.channel('deliveries-field')
+    const ch = backend.channel('deliveries-field')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, fetchFieldOrders)
       .subscribe();
-    return () => { supabase.removeChannel(ch); };
+    return () => { backend.removeChannel(ch); };
   }, [user?.id]);
 
   useEffect(() => {
     if (isSelfOrderer) return;
     fetchShipOrders();
-    const ch = supabase.channel('deliveries-admin')
+    const ch = backend.channel('deliveries-admin')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, fetchShipOrders)
       .subscribe();
-    return () => { supabase.removeChannel(ch); };
+    return () => { backend.removeChannel(ch); };
   }, [user?.id, selectedPaysId]);
 
   const handleConfirmDelivery = async () => {
@@ -236,7 +236,7 @@ const Deliveries = () => {
     let photoUrl: string | null = null;
     if (confirmPhoto) {
       const path = `deliveries/${confirmOrder.id}-${Date.now()}-${confirmPhoto.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-      const { error: upErr } = await supabase.storage.from('documents').upload(path, confirmPhoto, { upsert: false });
+      const { error: upErr } = await backend.storage.from('documents').upload(path, confirmPhoto, { upsert: false });
       if (upErr) { setConfirmSubmitting(false); return; }
       photoUrl = path;
     }
@@ -250,7 +250,7 @@ const Deliveries = () => {
       updates.status = 'livree';
 
       // ── Enregistrement automatique des mouvements de stock (Sortie) ──
-      const { data: orderItems } = await supabase
+      const { data: orderItems } = await backend
         .from('order_items')
         .select('*')
         .eq('order_id', confirmOrder.id);
@@ -259,12 +259,12 @@ const Deliveries = () => {
       const userName = user ? `${user.firstName} ${user.lastName}` : 'Client / Livreur';
 
       if (orderItems && orderItems.length > 0) {
-        const { data: allProds } = await supabase.from('products').select('id, name, reference');
+        const { data: allProds } = await backend.from('products').select('id, name, reference');
         for (const item of orderItems) {
           const prodId = item.product_id || allProds?.find(p => p.name.toLowerCase() === item.product_name.toLowerCase() || item.product_name.toLowerCase().includes(p.name.toLowerCase()))?.id;
           if (prodId) {
             // Mouvement de sortie de stock
-            await supabase.from('stock_movements').insert({
+            await backend.from('stock_movements').insert({
               product_id: prodId,
               type: 'sortie',
               quantite: item.quantity,
@@ -275,7 +275,7 @@ const Deliveries = () => {
             });
 
             // Décrémentation de la quantité en stock
-            const { data: existingStock } = await supabase
+            const { data: existingStock } = await backend
               .from('stock')
               .select('id, quantite')
               .eq('product_id', prodId)
@@ -283,7 +283,7 @@ const Deliveries = () => {
               .maybeSingle();
 
             if (existingStock) {
-              await supabase
+              await backend
                 .from('stock')
                 .update({ quantite: Math.max(0, existingStock.quantite - item.quantity) })
                 .eq('id', existingStock.id);
@@ -292,7 +292,7 @@ const Deliveries = () => {
         }
       }
     }
-    await supabase.from('orders').update(updates).eq('id', confirmOrder.id);
+    await backend.from('orders').update(updates).eq('id', confirmOrder.id);
     setConfirmSubmitting(false);
 
     logActivity({
@@ -352,11 +352,11 @@ const Deliveries = () => {
       updateData.shipped_by = user?.id || null;
     }
 
-    let { error } = await supabase.from('orders').update(updateData as any).eq('id', expedierOrder.id);
+    let { error } = await backend.from('orders').update(updateData as any).eq('id', expedierOrder.id);
 
-    // Fallback si la base Supabase distante n'a pas encore les colonnes de transporteur
+    // Repli : expédition sans les colonnes de transporteur si leur écriture échoue
     if (error) {
-      const fallback = await supabase.from('orders').update({ status: 'en_livraison' }).eq('id', expedierOrder.id);
+      const fallback = await backend.from('orders').update({ status: 'en_livraison' }).eq('id', expedierOrder.id);
       error = fallback.error;
     }
 

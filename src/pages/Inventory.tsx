@@ -7,7 +7,7 @@ import { logActivity } from '@/lib/activityLogger';
 import { getStockAlert } from '@/lib/stockAlerts';
 import VouchersAdmin from '@/components/vouchers/VouchersAdmin';
 import DecodersList from '@/components/decoders/DecodersList';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { Card, CardContent } from '@/components/ui/card';
 import { useViewSettings } from '@/hooks/useModuleAccess';
 import { Button } from '@/components/ui/button';
@@ -21,7 +21,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { BoxIcon, Search, Plus, ArrowUpRight, ArrowDownRight, AlertTriangle, Package, TrendingDown, RefreshCw, Upload, Sliders } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import type { Tables } from '@/integrations/supabase/types';
+import type { Tables } from '@/lib/database.types';
 
 type StockRow = Tables<'stock'>;
 type ProductRow = Tables<'products'>;
@@ -85,7 +85,7 @@ const Inventory = () => {
   const fetchData = async () => {
     setLoading(true);
     setRlsBlocked(false);
-    let stockQuery = supabase.from('stock').select('*, products(*)').order('quantite', { ascending: true });
+    let stockQuery = backend.from('stock').select('*, products(*)').order('quantite', { ascending: true });
     if (selectedPaysId !== 'all') stockQuery = stockQuery.eq('pays_id', selectedPaysId);
     const { data: stockData, error: stockError } = await stockQuery;
 
@@ -101,10 +101,10 @@ const Inventory = () => {
     }
 
     // Tous les produits du catalogue (pour l'enregistrement et l'affichage des mouvements)
-    const { data: prodData } = await supabase.from('products').select('*').order('name');
+    const { data: prodData } = await backend.from('products').select('*').order('name');
     setAllProducts((prodData as ProductRow[]) || []);
 
-    let mvtQuery = supabase.from('stock_movements').select('*, products(*)').order('created_at', { ascending: false }).limit(100);
+    let mvtQuery = backend.from('stock_movements').select('*, products(*)').order('created_at', { ascending: false }).limit(100);
     if (selectedPaysId !== 'all') mvtQuery = mvtQuery.eq('pays_id', selectedPaysId);
     const { data: mvtData, error: mvtErr } = await mvtQuery;
 
@@ -116,7 +116,7 @@ const Inventory = () => {
       }));
     } else {
       // Fallback si la relation imbriquée products(*) a rencontré un souci
-      let rawQuery = supabase.from('stock_movements').select('*').order('created_at', { ascending: false }).limit(100);
+      let rawQuery = backend.from('stock_movements').select('*').order('created_at', { ascending: false }).limit(100);
       if (selectedPaysId !== 'all') rawQuery = rawQuery.eq('pays_id', selectedPaysId);
       const { data: rawMvts } = await rawQuery;
       if (rawMvts) {
@@ -129,7 +129,7 @@ const Inventory = () => {
 
     // Le vrai stock de vouchers = vouchers disponibles dans la table vouchers
     // (RLS peut bloquer pour les non-gestionnaires de vouchers — on ignore silencieusement)
-    const { count: vCount, error: vErr } = await supabase
+    const { count: vCount, error: vErr } = await backend
       .from('vouchers').select('id', { count: 'exact', head: true }).eq('status', 'disponible');
     if (!vErr) setVoucherCount(vCount || 0);
 
@@ -162,7 +162,7 @@ const Inventory = () => {
   const fetchReceivedStock = async () => {
     if (!user) return;
     setLoading(true);
-    const { data: orders } = await supabase
+    const { data: orders } = await backend
       .from('orders')
       .select('id, order_items(product_id, product_name, quantity)')
       .eq('created_by', user.id)
@@ -187,11 +187,11 @@ const Inventory = () => {
 
   // Realtime subscription for stock and movements changes
   useEffect(() => {
-    const channel = supabase.channel('stock-changes')
+    const channel = backend.channel('stock-changes')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'stock' }, () => fetchData())
       .on('postgres_changes', { event: '*', schema: 'public', table: 'stock_movements' }, () => fetchData())
       .subscribe();
-    return () => { supabase.removeChannel(channel); };
+    return () => { backend.removeChannel(channel); };
   }, [selectedPaysId]);
 
   const filteredStock = stockItems.filter(s => {
@@ -251,7 +251,7 @@ const Inventory = () => {
     }
 
     setUpdatingThreshold(true);
-    const { error } = await supabase
+    const { error } = await backend
       .from('stock')
       .update({ seuil_min: val })
       .eq('id', selectedStockItem.id);
@@ -309,7 +309,7 @@ const Inventory = () => {
     const currentQte = existing?.quantite ?? 0;
     const newQte = mvtType === 'entree' ? currentQte + qty : Math.max(0, currentQte - qty);
 
-    const { error: mvtError } = await supabase.from('stock_movements').insert({
+    const { error: mvtError } = await backend.from('stock_movements').insert({
       product_id: product.id,
       type: mvtType,
       quantite: qty,
@@ -321,10 +321,10 @@ const Inventory = () => {
     if (mvtError) { toast({ title: 'Erreur', description: mvtError.message, variant: 'destructive' }); return; }
 
     if (existing) {
-      const { error } = await supabase.from('stock').update({ quantite: newQte }).eq('id', existing.id);
+      const { error } = await backend.from('stock').update({ quantite: newQte }).eq('id', existing.id);
       if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
     } else {
-      const { error } = await supabase.from('stock').insert({ product_id: product.id, quantite: newQte, pays_id: paysId, entrepot: 'Entrepôt principal' });
+      const { error } = await backend.from('stock').insert({ product_id: product.id, quantite: newQte, pays_id: paysId, entrepot: 'Entrepôt principal' });
       if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
     }
 
@@ -379,7 +379,7 @@ const Inventory = () => {
         const unite = product.category === 'Décodeur' ? 'carton' : product.unite;
         const userName = user ? `${user.firstName} ${user.lastName}` : 'Import';
 
-        const { error: mvtErr } = await supabase.from('stock_movements').insert({
+        const { error: mvtErr } = await backend.from('stock_movements').insert({
           product_id: product.id, type: 'entree', quantite: qty, unite,
           raison: `Import fichier — ${file.name}`, user_name: userName, pays_id: paysId,
         });
@@ -388,9 +388,9 @@ const Inventory = () => {
         const existing = stockItems.find(s => s.product_id === product.id && s.pays_id === paysId);
         const newQte = (existing?.quantite ?? 0) + qty;
         if (existing) {
-          await supabase.from('stock').update({ quantite: newQte }).eq('id', existing.id);
+          await backend.from('stock').update({ quantite: newQte }).eq('id', existing.id);
         } else {
-          await supabase.from('stock').insert({ product_id: product.id, quantite: newQte, pays_id: paysId, entrepot: 'Entrepôt principal' });
+          await backend.from('stock').insert({ product_id: product.id, quantite: newQte, pays_id: paysId, entrepot: 'Entrepôt principal' });
         }
         ok++;
       }

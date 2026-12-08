@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import * as XLSX from 'xlsx';
 import { useAuth } from '@/contexts/AuthContext';
 import { PAYS_LIST } from '@/types/auth';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { useViewSettings } from '@/hooks/useModuleAccess';
 import { logActivity } from '@/lib/activityLogger';
 import { Card, CardContent } from '@/components/ui/card';
@@ -20,7 +20,7 @@ import { Package, Search, Eye, Tag, Layers, DollarSign, Plus, Pencil, Trash2, Up
 import { useProducts, useCreateProduct, useUpdateProduct, useDeleteProduct } from '@/lib/api';
 import { useQueryClient } from '@tanstack/react-query';
 import { useToast } from '@/hooks/use-toast';
-import type { Tables, TablesInsert, TablesUpdate } from '@/integrations/supabase/types';
+import type { Tables, TablesInsert, TablesUpdate } from '@/lib/database.types';
 
 type Product = Tables<'products'>;
 
@@ -104,8 +104,8 @@ const Products = () => {
   useEffect(() => {
     const fetchSpecialPrices = async () => {
       const [vRes, dRes] = await Promise.all([
-        supabase.from('voucher_formule_prices').select('formule, prix_vente'),
-        supabase.from('decoder_role_prices').select('role, prix_carton'),
+        backend.from('voucher_formule_prices').select('formule, prix_vente'),
+        backend.from('decoder_role_prices').select('role, prix_carton'),
       ]);
       if (vRes.data) setVoucherPrices(Object.fromEntries(vRes.data.map(r => [r.formule, r.prix_vente])));
       if (dRes.data) setDecoderPrices(dRes.data.filter(d => ['client_grossiste', 'point_de_vente', 'boutique'].includes(d.role)));
@@ -143,7 +143,7 @@ const Products = () => {
         unite: form.unite, colisage: form.colisage || null, sous_type: form.sous_type || null,
         pays_id: null, is_active: form.is_active,
       };
-      const { error } = await supabase.from('products').update(updates).eq('id', editingProduct.id);
+      const { error } = await backend.from('products').update(updates).eq('id', editingProduct.id);
       if (error) toast({ title: 'Erreur', description: error.message, variant: 'destructive' });
       else {
         logActivity({
@@ -164,7 +164,7 @@ const Products = () => {
         unite: form.unite, colisage: form.colisage || null, sous_type: form.sous_type || null,
         pays_id: null, is_active: form.is_active,
       };
-      const { data: created, error } = await supabase.from('products').insert(insert).select().single();
+      const { data: created, error } = await backend.from('products').insert(insert).select().single();
       if (error) toast({ title: 'Erreur', description: error.message, variant: 'destructive' });
       else {
         logActivity({
@@ -184,7 +184,7 @@ const Products = () => {
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
-    const { error } = await supabase.from('products').delete().eq('id', deleteTarget.id);
+    const { error } = await backend.from('products').delete().eq('id', deleteTarget.id);
     if (error) toast({ title: 'Erreur', description: error.message, variant: 'destructive' });
     else {
       logActivity({
@@ -251,7 +251,7 @@ const Products = () => {
         return;
       }
 
-      const { data: upserted, error } = await supabase
+      const { data: upserted, error } = await backend
         .from('products')
         .upsert([...records.values()], { onConflict: 'reference' })
         .select();
@@ -265,7 +265,7 @@ const Products = () => {
         for (const prod of upserted) {
           const qty = initialStocks.get(prod.reference.toLowerCase());
           if (qty && qty > 0) {
-            await supabase.from('stock_movements').insert({
+            await backend.from('stock_movements').insert({
               product_id: prod.id,
               type: 'entree',
               quantite: qty,
@@ -275,7 +275,7 @@ const Products = () => {
               pays_id: targetPaysId,
             });
 
-            const { data: existStock } = await supabase
+            const { data: existStock } = await backend
               .from('stock')
               .select('id, quantite')
               .eq('product_id', prod.id)
@@ -283,9 +283,9 @@ const Products = () => {
               .maybeSingle();
 
             if (existStock) {
-              await supabase.from('stock').update({ quantite: existStock.quantite + qty }).eq('id', existStock.id);
+              await backend.from('stock').update({ quantite: existStock.quantite + qty }).eq('id', existStock.id);
             } else {
-              await supabase.from('stock').insert({
+              await backend.from('stock').insert({
                 product_id: prod.id,
                 pays_id: targetPaysId,
                 quantite: qty,

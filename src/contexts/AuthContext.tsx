@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { isGlobalRole } from '@/lib/roles';
 import type { UserRole } from '@/types/auth';
 
@@ -33,9 +33,9 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 async function fetchUserProfile(userId: string): Promise<UserProfile | null> {
-  const { data: profileData } = await supabase.rpc('get_user_profile', { _user_id: userId });
-  const { data: roleData } = await supabase.rpc('get_user_role', { _user_id: userId });
-  const { data: avatarData } = await supabase.from('profiles').select('avatar_url').eq('user_id', userId).single();
+  const { data: profileData } = await backend.rpc('get_user_profile', { _user_id: userId });
+  const { data: roleData } = await backend.rpc('get_user_role', { _user_id: userId });
+  const { data: avatarData } = await backend.from('profiles').select('avatar_url').eq('user_id', userId).single();
   if (!profileData || profileData.length === 0) return null;
   const profile = profileData[0];
   return {
@@ -65,7 +65,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   useEffect(() => {
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = backend.auth.onAuthStateChange((_event, session) => {
       if (!session?.user) {
         setUser(null);
         setSelectedPaysId('all');
@@ -77,7 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setIsLoading(false);
       }, 0);
     });
-    void supabase.auth.getSession().then(async ({ data: { session } }) => {
+    void backend.auth.getSession().then(async ({ data: { session } }) => {
       if (session?.user) applyProfile(await fetchUserProfile(session.user.id));
       setIsLoading(false);
     });
@@ -85,25 +85,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const login = async (email: string, password: string) => {
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    const { error } = await backend.auth.signInWithPassword({ email, password });
     return error ? { success: false, error: error.message } : { success: true };
   };
 
   const signup = async (email: string, password: string, firstName: string, lastName: string) => {
-    const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin } });
+    const { data, error } = await backend.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin } });
     if (error) return { success: false, error: error.message };
-    if (data.user) await supabase.from('profiles').update({ first_name: firstName, last_name: lastName }).eq('user_id', data.user.id);
+    if (data.user) await backend.from('profiles').update({ first_name: firstName, last_name: lastName }).eq('user_id', data.user.id);
     return { success: true };
   };
 
   const logout = async () => {
-    await supabase.auth.signOut();
+    await backend.auth.signOut();
     setUser(null);
     setSelectedPaysId('all');
   };
 
   const refreshProfile = async () => {
-    const { data: { session } } = await supabase.auth.getSession();
+    const { data: { session } } = await backend.auth.getSession();
     if (session?.user) applyProfile(await fetchUserProfile(session.user.id));
   };
 
@@ -115,6 +115,3 @@ export function useAuth() {
   if (context === undefined) throw new Error('useAuth must be used within an AuthProvider');
   return context;
 }
-
-/* Django JWT integration intentionally disabled at the user's request.
-   The frontend is currently Supabase-only. */

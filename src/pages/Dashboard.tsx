@@ -3,7 +3,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { ROLES_CONFIG } from '@/types/auth';
 import { isFieldPartnerRole } from '@/lib/roles';
 import { getStockAlert } from '@/lib/stockAlerts';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { useViewSettings } from '@/hooks/useModuleAccess';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -86,7 +86,7 @@ const Dashboard = () => {
       const periodStart = getPeriodStart().toISOString();
 
       // Orders filtered by period
-      let ordersQuery = supabase.from('orders').select('*').gte('created_at', periodStart);
+      let ordersQuery = backend.from('orders').select('*').gte('created_at', periodStart);
       if (paysFilter) ordersQuery = ordersQuery.eq('pays_id', paysFilter);
       if (isSelfOrderer) ordersQuery = ordersQuery.eq('created_by', user.id);
       const { data: ordersData } = await ordersQuery;
@@ -139,7 +139,7 @@ const Dashboard = () => {
       }));
 
       // Sales by country
-      const { data: paysData } = await supabase.from('pays').select('*');
+      const { data: paysData } = await backend.from('pays').select('*');
       const countryMap = (paysData || []).reduce((acc, p) => { acc[p.id] = p.nom; return acc; }, {} as Record<string, string>);
       const salesMap = orders.reduce((acc, o) => {
         acc[o.pays_id] = (acc[o.pays_id] || 0) + (o.total || 0);
@@ -150,7 +150,7 @@ const Dashboard = () => {
       // Stock data
       let stockItems: any[] = [];
       if (!isSelfOrderer) {
-        let stockQuery = supabase.from('stock').select('*, products(name, category, prix_vente, voucher_formule)');
+        let stockQuery = backend.from('stock').select('*, products(name, category, prix_vente, voucher_formule)');
         if (paysFilter) stockQuery = stockQuery.eq('pays_id', paysFilter);
         const { data: stockData } = await stockQuery;
         stockItems = stockData || [];
@@ -181,7 +181,7 @@ const Dashboard = () => {
       let productsCount: number | null = 0;
       if (!isSelfOrderer) {
         // Produits communs à tous les pays : pas de filtre par pays.
-        const productsQuery = supabase.from('products').select('id', { count: 'exact', head: true });
+        const productsQuery = backend.from('products').select('id', { count: 'exact', head: true });
         const { count } = await productsQuery;
         productsCount = count;
       }

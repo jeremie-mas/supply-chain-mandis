@@ -6,7 +6,7 @@ _Établi le 2026-12-07. S'appuie sur [audit-parite-django.md](audit-parite-djang
 
 Le backend Django doit faire **tout ce que fait Supabase aujourd'hui** : authentification, données, règles d'accès, circuits métier, effets automatiques (notifications, audit, stock), fichiers, temps réel et assistant IA. Chaque fonctionnalité développée avec Supabase doit marcher à l'identique avec Django. Ensuite, Supabase est retiré du projet.
 
-**Règle de référence** : en cas de doute sur un comportement, c'est Supabase qui fait foi (policies RLS, triggers, fonctions SQL dans `supabase/migrations/`, edge functions dans `supabase/functions/`).
+**Règle de référence** : en cas de doute sur un comportement, c'est Supabase qui fait foi (policies RLS, triggers, fonctions SQL dans `supabase/migrations/`, edge functions dans `supabase/functions/`). Depuis le bloc 6, ce dossier n'est plus dans le dépôt : on le consulte dans l'historique git (`git show f9ab223:supabase/migrations/…`).
 
 ## Décisions retenues
 
@@ -30,7 +30,7 @@ Reste à trancher : **l'hébergement en production** de PostgreSQL et des fichie
 
 Les données de Supabase **ne sont pas migrées** : Django démarre sur une base neuve, initialisée par `manage.py seed_data` (pays, produits, prix, droits des modules, compte administrateur), puis les utilisateurs sont recréés depuis l'administration. Le projet Supabase distant n'est plus nécessaire et peut être arrêté dès maintenant (l'application actuelle, encore branchée dessus, cessera alors de fonctionner jusqu'à la bascule).
 
-Seuls les fichiers de `supabase/migrations/` restent utiles jusqu'au bloc 6 : ils servent de référence locale pour les comparaisons automatiques (`replay_supabase`, `check_rls_parity`, `check_business_parity`), sans connexion à Supabase.
+Les fichiers de `supabase/migrations/` ont servi de référence locale aux comparaisons automatiques (`replay_supabase`, `check_rls_parity`, `check_business_parity`) jusqu'au bloc 6, où ils ont été retirés avec ces outils après un dernier passage sans écart.
 
 ## Principes
 
@@ -47,7 +47,7 @@ Seuls les fichiers de `supabase/migrations/` restent utiles jusqu'au bloc 6 : il
 Les 25 étapes d'origine (tableaux A, B, C ci-dessous, gardés comme référence) sont regroupées pour avancer plus vite :
 
 - A0 à A4 sont **faites**.
-- **A9** (tests de parité) n'est plus une étape à part : chaque bloc livre ses tests, et les comparaisons automatiques avec Supabase (`check_rls_parity`, `check_business_parity`) sont relancées à chaque bloc.
+- **A9** (tests de parité) n'est plus une étape à part : chaque bloc livre ses tests, et les comparaisons automatiques avec Supabase (`check_rls_parity`, `check_business_parity`) ont été relancées à chaque bloc, jusqu'à leur retrait au bloc 6.
 - **A8** est déjà couverte pour l'essentiel (filtres, recherche, opérations groupées) ; les calculs du tableau de bord et des rapports se font avec leurs écrans (bloc 4).
 - Le socle du front (client HTTP, connexion, référentiels, paramètres) passe en bloc 2 ; ensuite chaque fonctionnalité backend est livrée **avec son écran**, au lieu d'attendre toute la partie B. Le front branché sur Django reste sur la branche `migration-django` jusqu'au jour J (principe 2).
 
@@ -58,10 +58,10 @@ Les 25 étapes d'origine (tableaux A, B, C ci-dessous, gardés comme référence
 | 3 | ✅ Fait (voir le détail sous le tableau) | A6, B8 | — |
 | 4 | ✅ Fait (voir le détail sous le tableau) | A7, A8, B9, B10 | — |
 | 5 | ✅ Fait (voir le détail sous le tableau) | B4, B5, B6, B7 | — |
-| 6 | Passage final des comparaisons de parité, puis retrait de Supabase du code et du dépôt (`grep -r supabase src` = 0, dossier `supabase/` supprimé, outils de comparaison retirés) | B11, A9 | 0,5 j |
+| 6 | ✅ Fait (voir le détail sous le tableau) | B11, A9 | — |
 | 7 | Mise en production : configuration, déploiement, recette de tous les écrans avec chaque rôle, création des comptes (sans reprise des données Supabase) | C2, C3, C4 | 2–3 j |
 
-**Total restant : environ 3 à 4 jours** (estimations « humaines » d'origine ; le rythme réel est plus rapide).
+**Total restant : environ 2 à 3 jours** (bloc 7) (estimations « humaines » d'origine ; le rythme réel est plus rapide).
 
 ---
 
@@ -83,6 +83,29 @@ Les 25 étapes d'origine (tableaux A, B, C ci-dessous, gardés comme référence
 | A9 | Tests de parité | Tests par rôle et par circuit, calqués sur le comportement Supabase (qui voit quoi, qui peut faire quoi, quels effets). | 4–5 j |
 
 
+
+### Détail du bloc 6 (terminé le 2026-12-08)
+
+- **Dernier passage des comparaisons**, avant leur retrait : parité RLS 2 380 vérifications et parité métier
+  35 scénarios, aucun écart ; 76 tests Django verts.
+- **Front sans Supabase** :
+  - les pages importent `backend` depuis `@/lib/backend` (34 fichiers) ;
+  - `src/integrations/supabase/` est supprimé, et les types de la base passent dans `src/lib/database.types.ts`.
+    Les types générés depuis l'OpenAPI de Django (principe 5) n'ont pas été nécessaires : ce fichier décrit
+    déjà les tables telles que l'API les sert ;
+  - `src/lib/api-django.ts` (client désactivé, vide) est supprimé ;
+  - les commentaires et le message d'accès restreint de `ShopsTracking.tsx` ne parlent plus de Supabase ;
+  - le `.env.example` documente `VITE_API_URL`, la variable que lit vraiment le client.
+- **Dépendances** : `@supabase/supabase-js` est retiré. `@supabase/postgrest-js` est déclaré directement : c'est
+  la bibliothèque qui construit les requêtes au format PostgREST (`from().select().eq()…`). C'est la seule
+  mention restante dans `src` (`grep -ri supabase src` → 1 ligne, l'import dans `src/lib/backend.ts`).
+- **Dépôt** : dossier `supabase/` (migrations, edge functions, configuration du CLI) et outils de comparaison
+  (`replay_supabase`, `check_rls_parity`, `check_business_parity`) retirés. Ils restent dans l'historique git
+  (commit f9ab223). Les commentaires du backend qui citent la politique ou le trigger Supabase d'origine sont
+  conservés : ils documentent d'où vient chaque règle.
+- **Base locale** : la base `supabase_replay` du PostgreSQL local ne sert plus et peut être supprimée.
+- **Vérifié** : TypeScript (les 13 erreurs préexistantes, inchangées), build de production, les 13 écrans du
+  manager sans requête en erreur, temps réel, dépôt, lien signé et suppression de fichier.
 
 ### Détail du bloc 5 (terminé le 2026-12-08)
 
@@ -307,7 +330,7 @@ Aujourd'hui : 35 fichiers, 118 `supabase.from`, 12 `auth`, 12 `storage`, 6 `chan
 
 ## Total
 
-Estimation d'origine : 44 à 50 jours. Après les étapes A0 à A4, le regroupement en blocs et l'abandon de la reprise des données : **environ 3 à 4 jours restants** (après le bloc 5).
+Estimation d'origine : 44 à 50 jours. Après les étapes A0 à A4, le regroupement en blocs et l'abandon de la reprise des données : **environ 2 à 3 jours restants** (après le bloc 6 : la mise en production).
 
 ## Points d'attention
 

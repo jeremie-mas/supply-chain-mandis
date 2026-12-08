@@ -24,7 +24,7 @@ PAYS = [
     {'id': 'bj', 'nom': 'Bénin', 'code': 'BJ', 'devise': 'F CFA'},
 ]
 
-# Les 3 produits globaux du catalogue (supabase/migrations/seed.sql)
+# Les 3 produits globaux du catalogue (seed.sql des anciennes migrations Supabase)
 PRODUCTS = [
     {'name': 'Décodeur STB', 'reference': 'STB-B29H', 'category': 'Décodeur', 'sous_type': 'STB',
      'description': 'Décodeur New World TV (modèle B29H)', 'unite': 'carton', 'colisage': '20 décodeurs / carton'},

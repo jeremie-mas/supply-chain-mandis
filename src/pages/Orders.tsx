@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { PAYS_LIST } from '@/types/auth';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { useViewSettings } from '@/hooks/useModuleAccess';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -17,7 +17,7 @@ import { Separator } from '@/components/ui/separator';
 import { Textarea } from '@/components/ui/textarea';
 import { ShoppingCart, Search, Plus, Clock, CheckCircle, AlertTriangle, XCircle, Truck, Eye, Package, CreditCard, ShieldCheck, PackageCheck, AlertOctagon, Upload, Send, Download } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import type { Tables } from '@/integrations/supabase/types';
+import type { Tables } from '@/lib/database.types';
 import { flowLabelForRole, PAY_BEFORE_DELIVERY_ROLES, DELIVER_BEFORE_PAY_ROLES, CAN_DEFER_PAYMENT_ROLES } from '@/lib/orderFlow';
 import { exportPDF } from '@/lib/export-utils';
 import { LocalityValue, CommercialTerrainLocalitySelector } from '@/components/LocalitySelector';
@@ -148,7 +148,7 @@ const Orders = () => {
 
   const fetchOrders = async () => {
     setLoading(true);
-    let query = supabase.from('orders').select('*, order_items(id, product_name, quantity, unit_price, product_id, voucher_formule, products(name, category, sous_type))').order('created_at', { ascending: false });
+    let query = backend.from('orders').select('*, order_items(id, product_name, quantity, unit_price, product_id, voucher_formule, products(name, category, sous_type))').order('created_at', { ascending: false });
     if (selectedPaysId !== 'all') query = query.eq('pays_id', selectedPaysId);
     // Les profils "client" (4 rôles) ne voient que leurs propres commandes
     if (isSelfOrderer && user) query = query.eq('created_by', user.id);
@@ -160,13 +160,13 @@ const Orders = () => {
 
   const fetchProducts = async () => {
     // Produits communs à tous les pays : pas de filtre par pays.
-    const query = supabase.from('products').select('*').eq('is_active', true);
+    const query = backend.from('products').select('*').eq('is_active', true);
     const { data } = await query;
     setProducts(data || []);
   };
 
   const fetchVoucherPrices = async () => {
-    const { data } = await supabase.from('voucher_formule_prices').select('formule, prix_vente');
+    const { data } = await backend.from('voucher_formule_prices').select('formule, prix_vente');
     if (data) {
       const m: Record<string, number> = {};
       data.forEach(r => { m[r.formule] = r.prix_vente; });
@@ -176,7 +176,7 @@ const Orders = () => {
 
   const fetchDecoderPrice = async () => {
     if (!user?.role) return;
-    const { data } = await supabase
+    const { data } = await backend
       .from('decoder_role_prices')
       .select('prix_carton')
       .eq('role', user.role)
@@ -187,10 +187,10 @@ const Orders = () => {
   useEffect(() => { fetchOrders(); fetchProducts(); fetchVoucherPrices(); fetchDecoderPrice(); }, [selectedPaysId, user?.id, user?.role]);
 
   useEffect(() => {
-    const channel = supabase.channel('orders-changes')
+    const channel = backend.channel('orders-changes')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => fetchOrders())
       .subscribe();
-    return () => { supabase.removeChannel(channel); };
+    return () => { backend.removeChannel(channel); };
   }, [selectedPaysId]);
 
   const filteredOrders = orders.filter(o => {
@@ -246,7 +246,7 @@ const Orders = () => {
     }
     // Vérification d'éligibilité côté serveur pour les profils client
     if (isSelfOrderer) {
-      const { data: check, error: checkErr } = await supabase.rpc('check_client_order_allowed', {
+      const { data: check, error: checkErr } = await backend.rpc('check_client_order_allowed', {
         _items: itemsToInsert.map(i => ({ product_id: i.product_id, product_name: i.product_name, quantity: i.quantity })) as any,
       });
       if (checkErr) { toast({ title: 'Vérification impossible', description: checkErr.message, variant: 'destructive' }); return; }
@@ -265,7 +265,7 @@ const Orders = () => {
       toast({ title: 'Canton requis', description: 'Sélectionnez le canton de votre zone d\'intervention.', variant: 'destructive' });
       return;
     }
-    const { data: order, error } = await supabase.from('orders').insert({
+    const { data: order, error } = await backend.from('orders').insert({
       order_number: orderNumber, client: clientName, client_type: clientType, total, pays_id: paysId, created_by: user?.id ?? null,
       created_by_role: user?.role ?? null,
       locality_region: newLocality.region || null,
@@ -275,7 +275,7 @@ const Orders = () => {
       locality_name: newLocality.localite || null,
     } as any).select().single();
     if (error || !order) { toast({ title: 'Erreur', description: error?.message || 'Erreur création', variant: 'destructive' }); return; }
-    const { error: itemsError } = await supabase.from('order_items').insert(itemsToInsert.map(i => ({ ...i, order_id: order.id })));
+    const { error: itemsError } = await backend.from('order_items').insert(itemsToInsert.map(i => ({ ...i, order_id: order.id })));
     if (itemsError) { toast({ title: 'Erreur articles', description: itemsError.message, variant: 'destructive' }); return; }
 
     logActivity({
@@ -309,7 +309,7 @@ const Orders = () => {
 
   const handleValidateAsDO = async (order: OrderWithItems) => {
     const validator = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email || 'DO';
-    const { error } = await supabase.from('orders').update({
+    const { error } = await backend.from('orders').update({
       status: 'validee_do',
       validation_do_at: new Date().toISOString(),
       validation_do_by: user?.id ?? null,
@@ -332,7 +332,7 @@ const Orders = () => {
 
   const handleValidateAsVentes = async (order: OrderWithItems) => {
     const validator = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email || 'Resp. Ventes';
-    const { error } = await supabase.from('orders').update({
+    const { error } = await backend.from('orders').update({
       status: 'validee_ventes',
       validation_ventes_at: new Date().toISOString(),
       validation_ventes_by: user?.id ?? null,
@@ -357,7 +357,7 @@ const Orders = () => {
   // Validation comptable
   const handleValidatePayment = async (order: OrderWithItems) => {
     const validator = [user?.firstName, user?.lastName].filter(Boolean).join(' ') || user?.email || 'Comptable';
-    const { error } = await supabase.from('orders').update({
+    const { error } = await backend.from('orders').update({
       payment_status: 'paye',
       payment_validated_by: validator,
       payment_validated_at: new Date().toISOString(),
@@ -381,7 +381,7 @@ const Orders = () => {
 
   // Logistique : marquer la commande comme expédiée
   const handleMarkShipped = async (order: OrderWithItems) => {
-    const { error } = await supabase.from('orders').update({ status: 'en_livraison' }).eq('id', order.id);
+    const { error } = await backend.from('orders').update({ status: 'en_livraison' }).eq('id', order.id);
     if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
 
     logActivity({
@@ -409,7 +409,7 @@ const Orders = () => {
     let photoUrl: string | null = null;
     if (confirmPhoto) {
       const path = `deliveries/${confirmOrder.id}-${Date.now()}-${confirmPhoto.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-      const { error: upErr } = await supabase.storage.from('documents').upload(path, confirmPhoto, { upsert: false });
+      const { error: upErr } = await backend.storage.from('documents').upload(path, confirmPhoto, { upsert: false });
       if (upErr) {
         setConfirmSubmitting(false);
         toast({ title: 'Upload échoué', description: upErr.message, variant: 'destructive' });
@@ -428,7 +428,7 @@ const Orders = () => {
       updates.status = 'livree';
 
       // ── Enregistrement automatique des mouvements de stock (Sortie) ──
-      const { data: orderItems } = await supabase
+      const { data: orderItems } = await backend
         .from('order_items')
         .select('*')
         .eq('order_id', confirmOrder.id);
@@ -437,12 +437,12 @@ const Orders = () => {
       const userName = user ? `${user.firstName} ${user.lastName}` : 'Client / Livreur';
 
       if (orderItems && orderItems.length > 0) {
-        const { data: allProds } = await supabase.from('products').select('id, name, reference');
+        const { data: allProds } = await backend.from('products').select('id, name, reference');
         for (const item of orderItems) {
           const prodId = item.product_id || allProds?.find(p => p.name.toLowerCase() === item.product_name.toLowerCase() || item.product_name.toLowerCase().includes(p.name.toLowerCase()))?.id;
           if (prodId) {
             // Mouvement de sortie de stock
-            await supabase.from('stock_movements').insert({
+            await backend.from('stock_movements').insert({
               product_id: prodId,
               type: 'sortie',
               quantite: item.quantity,
@@ -453,7 +453,7 @@ const Orders = () => {
             });
 
             // Décrémentation du stock
-            const { data: existingStock } = await supabase
+            const { data: existingStock } = await backend
               .from('stock')
               .select('id, quantite')
               .eq('product_id', prodId)
@@ -461,7 +461,7 @@ const Orders = () => {
               .maybeSingle();
 
             if (existingStock) {
-              await supabase
+              await backend
                 .from('stock')
                 .update({ quantite: Math.max(0, existingStock.quantite - item.quantity) })
                 .eq('id', existingStock.id);
@@ -470,7 +470,7 @@ const Orders = () => {
         }
       }
     }
-    const { error } = await supabase.from('orders').update(updates).eq('id', confirmOrder.id);
+    const { error } = await backend.from('orders').update(updates).eq('id', confirmOrder.id);
     setConfirmSubmitting(false);
     if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
 

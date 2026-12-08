@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { ROLES_CONFIG, type UserRole } from '@/types/auth';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -134,10 +134,10 @@ const UserSettings = () => {
     try {
       const ext = file.name.split('.').pop();
       const filePath = `${user.id}/avatar.${ext}`;
-      const { error: uploadError } = await supabase.storage.from('avatars').upload(filePath, file, { upsert: true });
+      const { error: uploadError } = await backend.storage.from('avatars').upload(filePath, file, { upsert: true });
       if (uploadError) throw uploadError;
-      const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(filePath);
-      const { error: updateError } = await supabase.from('profiles').update({ avatar_url: `${publicUrl}?t=${Date.now()}` }).eq('user_id', user.id);
+      const { data: { publicUrl } } = backend.storage.from('avatars').getPublicUrl(filePath);
+      const { error: updateError } = await backend.from('profiles').update({ avatar_url: `${publicUrl}?t=${Date.now()}` }).eq('user_id', user.id);
       if (updateError) throw updateError;
       await refreshProfile();
       toast({ title: 'Photo mise à jour' });
@@ -151,7 +151,7 @@ const UserSettings = () => {
   const handleSaveProfile = async () => {
     setSavingProfile(true);
     try {
-      const { error } = await supabase.from('profiles').update({ first_name: firstName, last_name: lastName, phone: phone || null, localite: localite || null }).eq('user_id', user.id);
+      const { error } = await backend.from('profiles').update({ first_name: firstName, last_name: lastName, phone: phone || null, localite: localite || null }).eq('user_id', user.id);
       if (error) throw error;
       await refreshProfile();
       toast({ title: 'Profil mis à jour' });
@@ -173,7 +173,7 @@ const UserSettings = () => {
     }
     setSavingPassword(true);
     try {
-      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      const { error } = await backend.auth.updateUser({ password: newPassword });
       if (error) throw error;
       toast({ title: 'Mot de passe modifié' });
       setNewPassword('');

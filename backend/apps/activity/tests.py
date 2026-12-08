@@ -1,6 +1,7 @@
 """
 Tests du bloc 1 : notifications et journal d'audit automatiques (effects.py).
-La parité complète avec les triggers Supabase est vérifiée par `manage.py check_business_parity`.
+La parité complète avec les triggers Supabase (35 scénarios) a été vérifiée jusqu'au bloc 6 par une
+comparaison automatique avec la base Supabase rejouée, retirée avec le dossier supabase/ (2026-12-08).
 """
 from django.contrib.auth import get_user_model
 from rest_framework.test import APITestCase

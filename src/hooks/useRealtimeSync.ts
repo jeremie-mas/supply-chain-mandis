@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 
 export interface SettingsSyncPayload {
   type?: 'module' | 'column' | 'all';
@@ -11,11 +11,11 @@ export interface SettingsSyncPayload {
 }
 
 // Shared broadcast channel instance
-let broadcastChannel: ReturnType<typeof supabase.channel> | null = null;
+let broadcastChannel: ReturnType<typeof backend.channel> | null = null;
 
 function getBroadcastChannel() {
   if (!broadcastChannel) {
-    broadcastChannel = supabase.channel('settings-broadcast-channel');
+    broadcastChannel = backend.channel('settings-broadcast-channel');
     broadcastChannel.subscribe();
   }
   return broadcastChannel;
@@ -45,8 +45,8 @@ export async function broadcastSettingsChange(payload: SettingsSyncPayload = { t
  * Subscribe to realtime changes on module_access and view_settings.
  * Listens to:
  * - Local window events (0ms within the same window)
- * - Supabase Realtime broadcasts (instant cross-device/cross-tab)
- * - Supabase Postgres changes CDC (database table changes)
+ * - Realtime broadcasts (accepted by the backend client but never delivered)
+ * - Row changes on module_access and view_settings (backend polling, every 3 s)
  */
 export function useRealtimeSettings(onModuleAccessChange: () => void, onViewSettingsChange: () => void) {
   const onModuleAccessRef = useRef(onModuleAccessChange);
@@ -69,7 +69,7 @@ export function useRealtimeSettings(onModuleAccessChange: () => void, onViewSett
 
     // 2. Realtime listener: unique channel name without colons
     const uniqueChannelName = `settings-sync-${Math.random().toString(36).slice(2, 9)}`;
-    const channel = supabase
+    const channel = backend
       .channel(uniqueChannelName)
       .on('broadcast', { event: 'settings_updated' }, ({ payload }) => {
         const detail = payload as SettingsSyncPayload;
@@ -90,7 +90,7 @@ export function useRealtimeSettings(onModuleAccessChange: () => void, onViewSett
 
     return () => {
       window.removeEventListener('mandis_settings_sync', handleLocalEvent);
-      supabase.removeChannel(channel);
+      backend.removeChannel(channel);
     };
   }, []);
 }

@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { ROLES_CONFIG, UserRole } from '@/types/auth';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -264,10 +264,10 @@ const Settings = () => {
   const fetchAll = async (silent = false) => {
     if (!silent) setLoading(true);
     const [{ data: access }, { data: views }, { data: profiles }, { data: roles }] = await Promise.all([
-      supabase.from('module_access').select('*'),
-      supabase.from('view_settings').select('*'),
-      supabase.from('profiles').select('*'),
-      supabase.from('user_roles').select('*'),
+      backend.from('module_access').select('*'),
+      backend.from('view_settings').select('*'),
+      backend.from('profiles').select('*'),
+      backend.from('user_roles').select('*'),
     ]);
     if (access) setModuleAccess(access as ModuleAccessRow[]);
     if (views) setViewSettings(views as ViewSettingRow[]);
@@ -289,8 +289,8 @@ const Settings = () => {
 
   const fetchPricing = async () => {
     const [{ data: vp }, { data: dp }] = await Promise.all([
-      supabase.from('voucher_formule_prices').select('formule, prix_achat, prix_vente').order('formule'),
-      supabase.from('decoder_role_prices').select('role, prix_unite, prix_carton').order('role'),
+      backend.from('voucher_formule_prices').select('formule, prix_achat, prix_vente').order('formule'),
+      backend.from('decoder_role_prices').select('role, prix_unite, prix_carton').order('role'),
     ]);
     if (vp) {
       setVoucherPrices(vp as VoucherPrice[]);
@@ -312,7 +312,7 @@ const Settings = () => {
       for (const p of voucherPrices) {
         const newVal = parseInt(editVoucher[p.formule] || '0', 10);
         if (!isNaN(newVal) && newVal !== p.prix_vente) {
-          await supabase.from('voucher_formule_prices').update({ prix_vente: newVal }).eq('formule', p.formule);
+          await backend.from('voucher_formule_prices').update({ prix_vente: newVal }).eq('formule', p.formule);
         }
       }
       for (const p of decoderPrices) {
@@ -321,7 +321,7 @@ const Settings = () => {
         const newUnite = parseInt(ed.unite || '0', 10);
         const newCarton = parseInt(ed.carton || '0', 10);
         if (!isNaN(newUnite) && !isNaN(newCarton) && (newUnite !== p.prix_unite || newCarton !== p.prix_carton)) {
-          await supabase.from('decoder_role_prices').update({ prix_unite: newUnite, prix_carton: newCarton }).eq('role', p.role);
+          await backend.from('decoder_role_prices').update({ prix_unite: newUnite, prix_carton: newCarton }).eq('role', p.role);
         }
       }
       await fetchPricing();
@@ -347,10 +347,10 @@ const Settings = () => {
     const newVal = !currentVal;
 
     if (existing) {
-      await supabase.from('module_access').update({ is_enabled: newVal }).eq('id', existing.id);
+      await backend.from('module_access').update({ is_enabled: newVal }).eq('id', existing.id);
       setModuleAccess(prev => prev.map(a => a.id === existing.id ? { ...a, is_enabled: newVal } : a));
     } else {
-      const { data } = await supabase.from('module_access')
+      const { data } = await backend.from('module_access')
         .insert({ role: role as any, module_key: moduleKey, is_enabled: newVal })
         .select().single();
       if (data) setModuleAccess(prev => [...prev, data as ModuleAccessRow]);
@@ -381,10 +381,10 @@ const Settings = () => {
     const newVal = !currentVal;
 
     if (existing) {
-      await supabase.from('view_settings').update({ is_visible: newVal }).eq('id', existing.id);
+      await backend.from('view_settings').update({ is_visible: newVal }).eq('id', existing.id);
       setViewSettings(prev => prev.map(v => v.id === existing.id ? { ...v, is_visible: newVal } : v));
     } else {
-      const { data } = await supabase.from('view_settings')
+      const { data } = await backend.from('view_settings')
         .insert({ role: role as any, module_key: 'app_modules', column_key: moduleKey, is_visible: newVal, user_id: userId } as any)
         .select().single();
       if (data) setViewSettings(prev => [...prev, data as ViewSettingRow]);
@@ -398,7 +398,7 @@ const Settings = () => {
     );
     if (overrides.length === 0) return;
     const ids = overrides.map(o => o.id);
-    await supabase.from('view_settings').delete().in('id', ids);
+    await backend.from('view_settings').delete().in('id', ids);
     setViewSettings(prev => prev.filter(v => !ids.includes(v.id)));
     broadcastSettingsChange({ type: 'module', role });
     toast({ title: 'Réinitialisation effectuée', description: 'Les accès aux modules de cet utilisateur suivent désormais son rôle.' });
@@ -414,11 +414,11 @@ const Settings = () => {
       else toInsert.push(key);
     }
     if (updateIds.length) {
-      await supabase.from('module_access').update({ is_enabled: value }).in('id', updateIds);
+      await backend.from('module_access').update({ is_enabled: value }).in('id', updateIds);
     }
     let inserted: ModuleAccessRow[] = [];
     if (toInsert.length) {
-      const { data } = await supabase.from('module_access')
+      const { data } = await backend.from('module_access')
         .insert(toInsert.map(k => ({ role: role as any, module_key: k, is_enabled: value })))
         .select();
       inserted = (data as ModuleAccessRow[]) || [];
@@ -442,11 +442,11 @@ const Settings = () => {
       else toInsert.push(key);
     }
     if (updateIds.length) {
-      await supabase.from('view_settings').update({ is_visible: value }).in('id', updateIds);
+      await backend.from('view_settings').update({ is_visible: value }).in('id', updateIds);
     }
     let inserted: ViewSettingRow[] = [];
     if (toInsert.length) {
-      const { data } = await supabase.from('view_settings')
+      const { data } = await backend.from('view_settings')
         .insert(toInsert.map(k => ({ role: role as any, module_key: moduleKey, column_key: k, is_visible: value, ...(userId ? { user_id: userId } : {}) })) as any)
         .select();
       inserted = (data as ViewSettingRow[]) || [];
@@ -472,11 +472,11 @@ const Settings = () => {
       const existing = viewSettings.find(v => (v as any).user_id === userId && v.module_key === moduleKey && v.column_key === columnKey);
       if (existing) {
         const newVal = !existing.is_visible;
-        await supabase.from('view_settings').update({ is_visible: newVal }).eq('id', existing.id);
+        await backend.from('view_settings').update({ is_visible: newVal }).eq('id', existing.id);
         setViewSettings(prev => prev.map(v => v.id === existing.id ? { ...v, is_visible: newVal } : v));
         broadcastSettingsChange({ type: 'column', role, moduleKey, columnKey, value: newVal });
       } else {
-        const { data } = await supabase.from('view_settings')
+        const { data } = await backend.from('view_settings')
           .insert({ role: role as any, module_key: moduleKey, column_key: columnKey, is_visible: false, user_id: userId } as any)
           .select().single();
         if (data) setViewSettings(prev => [...prev, data as ViewSettingRow]);
@@ -486,11 +486,11 @@ const Settings = () => {
       const existing = viewSettings.find(v => v.role === role && v.module_key === moduleKey && v.column_key === columnKey && !(v as any).user_id);
       if (existing) {
         const newVal = !existing.is_visible;
-        await supabase.from('view_settings').update({ is_visible: newVal }).eq('id', existing.id);
+        await backend.from('view_settings').update({ is_visible: newVal }).eq('id', existing.id);
         setViewSettings(prev => prev.map(v => v.id === existing.id ? { ...v, is_visible: newVal } : v));
         broadcastSettingsChange({ type: 'column', role, moduleKey, columnKey, value: newVal });
       } else {
-        const { data } = await supabase.from('view_settings')
+        const { data } = await backend.from('view_settings')
           .insert({ role: role as any, module_key: moduleKey, column_key: columnKey, is_visible: false })
           .select().single();
         if (data) setViewSettings(prev => [...prev, data as ViewSettingRow]);

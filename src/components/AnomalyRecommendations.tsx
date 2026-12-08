@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -111,7 +111,7 @@ const AnomalyRecommendations = () => {
 
       // 1. Low stock
       if (allowed('low_stock')) {
-        let q = supabase.from('stock').select('id, quantite, seuil_min, pays_id, products(name, reference)');
+        let q = backend.from('stock').select('id, quantite, seuil_min, pays_id, products(name, reference)');
         if (paysFilter) q = q.eq('pays_id', paysFilter);
         const { data } = await q;
         (data ?? [])
@@ -135,7 +135,7 @@ const AnomalyRecommendations = () => {
       // 2. Pending payments (validated orders > 7 days, not paid)
       if (allowed('pending_payment')) {
         const since = new Date(Date.now() - 7 * 86400000).toISOString();
-        let q = supabase.from('orders')
+        let q = backend.from('orders')
           .select('id, order_number, client, total, pays_id, created_at, payment_status, status')
           .eq('status', 'validee_ventes').neq('payment_status', 'paye').lte('created_at', since)
           .order('created_at', { ascending: true }).limit(6);
@@ -159,7 +159,7 @@ const AnomalyRecommendations = () => {
       // 3. Late deliveries (validated, delivery_date passed, not livree)
       if (allowed('late_delivery')) {
         const today = new Date().toISOString().slice(0, 10);
-        let q = supabase.from('orders')
+        let q = backend.from('orders')
           .select('id, order_number, client, delivery_date, pays_id, status')
           .in('status', ['validee_ventes','en_preparation','en_livraison']).lt('delivery_date', today).limit(6);
         if (paysFilter) q = q.eq('pays_id', paysFilter);
@@ -182,7 +182,7 @@ const AnomalyRecommendations = () => {
       // 4. Stale orders (en_attente > 3 days)
       if (allowed('stale_order')) {
         const since = new Date(Date.now() - 3 * 86400000).toISOString();
-        let q = supabase.from('orders')
+        let q = backend.from('orders')
           .select('id, order_number, client, total, pays_id, created_at')
           .eq('status', 'en_attente').lte('created_at', since)
           .order('created_at', { ascending: true }).limit(6);

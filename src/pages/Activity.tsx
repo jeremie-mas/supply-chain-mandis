@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo, useCallback } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -69,7 +69,7 @@ const Activity = () => {
   const [searchInput, setSearchInput] = useState('');
 
   const buildQuery = useCallback((includeRange: boolean) => {
-    let q = supabase
+    let q = backend
       .from('activity_logs')
       .select('*', { count: 'exact' })
       .order('created_at', { ascending: false });
@@ -122,19 +122,19 @@ const Activity = () => {
 
   // Realtime: refetch current page on new insert (cheaper than tracking offsets)
   useEffect(() => {
-    const channel = supabase
+    const channel = backend
       .channel('activity_logs_realtime')
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'activity_logs' }, () => {
         fetchLogs();
       })
       .subscribe();
-    return () => { supabase.removeChannel(channel); };
+    return () => { backend.removeChannel(channel); };
   }, [fetchLogs]);
 
   // Load distinct users once for the filter dropdown
   useEffect(() => {
     (async () => {
-      const { data } = await supabase
+      const { data } = await backend
         .from('activity_logs')
         .select('user_id, user_name')
         .not('user_id', 'is', null)

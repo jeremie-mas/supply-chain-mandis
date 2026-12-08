@@ -1,5 +1,5 @@
 /**
- * Client du backend Django, avec la même interface que le client Supabase utilisé par les pages :
+ * Client du backend Django. Il garde l'interface du client utilisé par les pages depuis l'origine :
  *   backend.from('orders').select('*, order_items(*)').eq('pays_id', 'tg')   → /rest/v1 (PostgREST)
  *   backend.rpc('update_order_with_items', {...})                           → /rest/v1/rpc
  *   backend.auth.signInWithPassword / signOut / getSession / onAuthStateChange / updateUser…
@@ -7,15 +7,15 @@
  *   backend.storage.from('documents').upload / remove / createSignedUrl…     → /storage/v1
  *   backend.channel('x').on('postgres_changes', {table: 'orders'}, cb)       → /realtime/v1 (toutes les 3 s)
  *
- * Les requêtes de données sont construites par @supabase/postgrest-js (le moteur de
- * `supabase.from`), et Django répond au même format (apps/common/postgrest.py) : les pages
+ * Les requêtes de données sont construites par la bibliothèque postgrest-js (constructeur de
+ * requêtes PostgREST), et Django répond au même format (apps/common/postgrest.py) : les pages
  * n'ont pas à être réécrites.
  *
  * Session : jetons JWT Django (accès 1 h, rafraîchissement 7 j) dans le localStorage,
  * rafraîchis automatiquement quand le serveur répond 401.
  */
 import { PostgrestClient } from '@supabase/postgrest-js';
-import type { Database } from '@/integrations/supabase/types';
+import type { Database } from '@/lib/database.types';
 
 const API_ORIGIN = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || window.location.origin;
 const AUTH_URL = `${API_ORIGIN}/api/v1/auth`;
@@ -144,7 +144,7 @@ async function postJson(url: string, body: unknown, authenticated = false) {
   return { res, data };
 }
 
-// ------------------------------------------------------------------ auth (interface de supabase.auth)
+// ------------------------------------------------------------------ auth
 
 const auth = {
   async signInWithPassword({ email, password }: { email: string; password: string }) {
@@ -166,7 +166,7 @@ const auth = {
       last_name: options?.data?.last_name ?? '',
     });
     if (!res.ok) return { data: { user: null, session: null }, error: { message: errorMessage(data, 'Inscription impossible'), status: res.status } as AuthError };
-    // Comme Supabase sans confirmation d'email : le compte est connecté tout de suite
+    // Sans confirmation d'email : le compte est connecté tout de suite
     const login = await auth.signInWithPassword({ email, password });
     return { data: { user: login.data.user ?? data, session: login.data.session }, error: login.error };
   },
@@ -188,7 +188,7 @@ const auth = {
 
   onAuthStateChange(callback: Listener) {
     listeners.add(callback);
-    // Supabase émet l'état initial à l'abonnement, puis PASSWORD_RECOVERY si on arrive d'un lien
+    // État initial émis à l'abonnement, puis PASSWORD_RECOVERY si on arrive d'un lien
     setTimeout(() => {
       if (!listeners.has(callback)) return;
       callback('INITIAL_SESSION', session);
@@ -235,7 +235,7 @@ const functions = {
   },
 };
 
-// ------------------------------------------------------------------ fichiers (interface de supabase.storage)
+// ------------------------------------------------------------------ fichiers
 
 const STORAGE_URL = `${API_ORIGIN}/storage/v1`;
 
@@ -287,12 +287,12 @@ const storage = {
 
 // ------------------------------------------------------------------ temps réel
 //
-// Même interface que Supabase Realtime (`channel(...).on('postgres_changes', …).subscribe()`),
+// Interface d'origine des pages (`channel(...).on('postgres_changes', …).subscribe()`),
 // mais par interrogation : un seul minuteur pour tous les canaux lit toutes les 3 s les
 // changements publiés par Django (GET /realtime/v1/changes), déjà filtrés par les règles
 // d'accès. Onglet masqué : pas d'interrogation, rattrapage au retour (curseur conservé).
 // `broadcast` : accepté mais jamais reçu. Dans l'application, l'émetteur et les abonnés
-// n'utilisaient pas le même nom de canal, donc Supabase ne le délivrait pas non plus ;
+// n'utilisaient pas le même nom de canal, donc il n'était déjà jamais délivré ;
 // les changements de paramètres arrivent par `postgres_changes`.
 
 const REALTIME_URL = `${API_ORIGIN}/realtime/v1/changes`;
@@ -322,7 +322,7 @@ interface Binding {
   callback: (payload: RealtimePostgresChangesPayload) => void;
 }
 
-/** Filtre Supabase `colonne=op.valeur` (eq, neq, lt, lte, gt, gte, in). */
+/** Filtre `colonne=op.valeur` (eq, neq, lt, lte, gt, gte, in). */
 function matchesFilter(row: Record<string, unknown>, filter?: string): boolean {
   if (!filter) return true;
   const match = /^([^=]+)=(eq|neq|lt|lte|gt|gte|in)\.(.*)$/.exec(filter);
@@ -473,7 +473,7 @@ async function removeChannel(ch: RealtimeChannel): Promise<'ok'> {
 
 // ------------------------------------------------------------------ client
 
-const rest = new PostgrestClient<Database>(`${API_ORIGIN}/rest/v1`, {
+const rest = new PostgrestClient<Database, { PostgrestVersion: '14.15' }>(`${API_ORIGIN}/rest/v1`, {
   fetch: (input, init) => authFetch(input, init),
 });
 

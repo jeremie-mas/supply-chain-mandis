@@ -1,4 +1,4 @@
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 
 export interface LogActivityParams {
   module: 'orders' | 'order_items' | 'stock' | 'products' | 'payments' | 'documents' | 'deliveries' | 'auth';
@@ -39,11 +39,11 @@ export async function logActivity(params: LogActivityParams) {
     };
 
     // Tenter l'insertion directe dans activity_logs
-    const { error } = await supabase.from('activity_logs').insert(payload as any);
+    const { error } = await backend.from('activity_logs').insert(payload as any);
 
     if (error) {
       // Si RLS bloque l'insert direct, tenter l'appel de fonction RPC log_activity
-      const rpcRes = await supabase.rpc('log_activity' as any, {
+      const rpcRes = await backend.rpc('log_activity' as any, {
         p_module: params.module,
         p_action: params.action,
         p_user_name: userName,

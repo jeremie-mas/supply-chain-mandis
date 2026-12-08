@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useId } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { useAuth } from '@/contexts/AuthContext';
 
 export interface Notification {
@@ -20,7 +20,7 @@ export function useNotifications() {
 
   const fetchNotifications = useCallback(async () => {
     if (!user) return;
-    const { data } = await supabase
+    const { data } = await backend
       .from('notifications')
       .select('*')
       .order('created_at', { ascending: false })
@@ -36,7 +36,7 @@ export function useNotifications() {
   // Realtime
   useEffect(() => {
     if (!user) return;
-    const channel = supabase
+    const channel = backend
       .channel(`notifications-realtime:${channelId}`)
       .on('postgres_changes', {
         event: 'INSERT',
@@ -56,11 +56,11 @@ export function useNotifications() {
       })
       .subscribe();
 
-    return () => { supabase.removeChannel(channel); };
+    return () => { backend.removeChannel(channel); };
   }, [user, channelId]);
 
   const markAsRead = async (id: string) => {
-    await supabase.from('notifications').update({ is_read: true }).eq('id', id);
+    await backend.from('notifications').update({ is_read: true }).eq('id', id);
     setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n));
   };
 
@@ -68,7 +68,7 @@ export function useNotifications() {
     if (!user) return;
     const unreadIds = notifications.filter(n => !n.is_read).map(n => n.id);
     if (unreadIds.length === 0) return;
-    await supabase.from('notifications').update({ is_read: true }).in('id', unreadIds);
+    await backend.from('notifications').update({ is_read: true }).in('id', unreadIds);
     setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
   };
 

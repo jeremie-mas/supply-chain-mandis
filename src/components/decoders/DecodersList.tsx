@@ -3,7 +3,7 @@ import * as XLSX from 'xlsx';
 import { useAuth } from '@/contexts/AuthContext';
 import { PAYS_LIST } from '@/types/auth';
 import { logActivity } from '@/lib/activityLogger';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -12,7 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Cpu, Search, Package, Boxes, Loader2, Upload } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import type { Tables, TablesInsert } from '@/integrations/supabase/types';
+import type { Tables, TablesInsert } from '@/lib/database.types';
 
 type Decoder = Tables<'decoders'> & { orders?: { order_number: string } | null };
 
@@ -57,7 +57,7 @@ const DecodersList = () => {
 
   const fetchDecoders = async () => {
     setLoading(true);
-    let query = supabase.from('decoders').select('*, orders:assigned_order_id(order_number)').order('carton_no').order('serial_number');
+    let query = backend.from('decoders').select('*, orders:assigned_order_id(order_number)').order('carton_no').order('serial_number');
     if (selectedPaysId !== 'all') query = query.eq('pays_id', selectedPaysId);
     const { data } = await query;
     setDecoders((data as Decoder[]) || []);
@@ -104,7 +104,7 @@ const DecodersList = () => {
         : (selectedPaysId !== 'all' ? selectedPaysId : (user?.paysId || 'ci'));
 
       // Recherche du produit Décodeur
-      const { data: decoderProducts } = await supabase
+      const { data: decoderProducts } = await backend
         .from('products')
         .select('*');
 
@@ -114,7 +114,7 @@ const DecodersList = () => {
 
       // Auto-création si absent
       if (!decoderProduct) {
-        const { data: newProd } = await supabase.from('products').insert({
+        const { data: newProd } = await backend.from('products').insert({
           name: 'Décodeur HD',
           reference: 'DEC-HD-001',
           category: 'Décodeur',
@@ -155,7 +155,7 @@ const DecodersList = () => {
       }
 
       // Upsert des décodeurs
-      const { error: decodersErr } = await supabase
+      const { error: decodersErr } = await backend
         .from('decoders')
         .upsert(decodersToUpsert, { onConflict: 'serial_number' });
 
@@ -168,7 +168,7 @@ const DecodersList = () => {
         const userName = user ? `${user.firstName} ${user.lastName}` : 'Admin';
 
         // 1. Enregistrement du mouvement d'entrée de stock
-        const { error: mvtErr } = await supabase.from('stock_movements').insert({
+        const { error: mvtErr } = await backend.from('stock_movements').insert({
           product_id: decoderProduct.id,
           type: 'entree',
           quantite: cartonCount,
@@ -180,7 +180,7 @@ const DecodersList = () => {
         if (mvtErr) console.error("Erreur insertion stock_movements décodeurs:", mvtErr);
 
         // 2. Mise à jour ou création du stock
-        const { data: existingStock } = await supabase
+        const { data: existingStock } = await backend
           .from('stock')
           .select('id, quantite')
           .eq('product_id', decoderProduct.id)
@@ -188,12 +188,12 @@ const DecodersList = () => {
           .maybeSingle();
 
         if (existingStock) {
-          await supabase
+          await backend
             .from('stock')
             .update({ quantite: existingStock.quantite + cartonCount })
             .eq('id', existingStock.id);
         } else {
-          await supabase
+          await backend
             .from('stock')
             .insert({
               product_id: decoderProduct.id,

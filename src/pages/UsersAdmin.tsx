@@ -22,7 +22,7 @@ import {
 import { ROLES_CONFIG, UserRole, PAYS_LIST } from '@/types/auth';
 import { GLOBAL_ROLES, CLIENT_ROLES, isGlobalRole } from '@/lib/roles';
 import { useAuth } from '@/contexts/AuthContext';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { useToast } from '@/hooks/use-toast';
 import {
   Users, Search, Plus, MoreHorizontal, Edit, Shield, UserCheck, UserX, Loader2, Mail, PackageSearch, MapPin, Phone, Calendar,
@@ -88,8 +88,8 @@ const UsersAdmin = () => {
   const fetchUsers = async () => {
     setLoading(true);
     try {
-      const { data: profiles } = await supabase.from('profiles').select('*');
-      const { data: roles } = await supabase.from('user_roles').select('*');
+      const { data: profiles } = await backend.from('profiles').select('*');
+      const { data: roles } = await backend.from('user_roles').select('*');
       
       if (profiles && roles) {
         const roleMap = new Map(roles.map(r => [r.user_id, r.role as UserRole]));
@@ -142,8 +142,8 @@ const UsersAdmin = () => {
     }
     setSaving(true);
     try {
-      const { data: session } = await supabase.auth.getSession();
-      const res = await supabase.functions.invoke('admin-create-user', {
+      const { data: session } = await backend.auth.getSession();
+      const res = await backend.functions.invoke('admin-create-user', {
         body: {
           email: newEmail,
           password: newPassword,
@@ -175,7 +175,7 @@ const UsersAdmin = () => {
     }
     setSaving(true);
     try {
-      const res = await supabase.functions.invoke('admin-update-user', {
+      const res = await backend.functions.invoke('admin-update-user', {
         body: {
           userId: editUser.userId,
           firstName: editFirstName,
@@ -219,7 +219,7 @@ const UsersAdmin = () => {
     }
     setSaving(true);
     try {
-      const res = await supabase.functions.invoke('admin-invite-user', {
+      const res = await backend.functions.invoke('admin-invite-user', {
         body: {
           email: inviteEmail,
           firstName: inviteFirstName,

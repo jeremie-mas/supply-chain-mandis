@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 
 export interface CommercialZone {
   id: string;
@@ -19,7 +19,7 @@ export function useCommercialZones(userId?: string) {
   const refresh = async () => {
     if (!userId) { setZones([]); setLoading(false); return; }
     setLoading(true);
-    const { data } = await supabase
+    const { data } = await backend
       .from('commercial_zones')
       .select('*')
       .eq('user_id', userId);

@@ -13,8 +13,8 @@ Une action renvoyant `None` est interdite (aucune policy Supabase ne l'autorise)
 `PolicyViewSet` applique ces règles comme PostgreSQL : les lignes non visibles n'existent
 pas (404), et une écriture dont le résultat sort du périmètre autorisé est annulée (403).
 
-Source : policies obtenues en rejouant toutes les migrations de supabase/migrations
-(table → policies, commentées dans chaque policies.py).
+Source : policies obtenues en rejouant toutes les migrations Supabase (dossier supabase/migrations,
+retiré du dépôt le 2026-12-08, consultable dans l'historique git), commentées dans chaque policies.py.
 """
 from django.db import transaction
 from django.db.models import Q

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -35,10 +35,10 @@ export default function ClientProductAccessDialog({ open, onClose, clientUserId,
     (async () => {
       setLoading(true);
       // Produits communs à tous les pays.
-      const pq = supabase.from('products').select('id,name,reference,pays_id,sous_type').eq('is_active', true);
+      const pq = backend.from('products').select('id,name,reference,pays_id,sous_type').eq('is_active', true);
       const [{ data: prods }, { data: acc }] = await Promise.all([
         pq,
-        supabase.from('client_product_access').select('product_id,is_allowed,monthly_quota').eq('user_id', clientUserId),
+        backend.from('client_product_access').select('product_id,is_allowed,monthly_quota').eq('user_id', clientUserId),
       ]);
       setProducts((prods as Product[]) || []);
       const map: Record<string, { is_allowed: boolean; monthly_quota: number | null }> = {};
@@ -66,7 +66,7 @@ export default function ClientProductAccessDialog({ open, onClose, clientUserId,
       user_id: clientUserId, product_id, is_allowed: v.is_allowed, monthly_quota: v.monthly_quota,
     }));
     if (rows.length === 0) { setSaving(false); onClose(); return; }
-    const { error } = await supabase.from('client_product_access').upsert(rows, { onConflict: 'user_id,product_id' });
+    const { error } = await backend.from('client_product_access').upsert(rows, { onConflict: 'user_id,product_id' });
     setSaving(false);
     if (error) { toast({ title: 'Erreur', description: error.message, variant: 'destructive' }); return; }
     toast({ title: 'Accès enregistrés', description: `${rows.length} produit(s) configuré(s) pour ${clientName}.` });

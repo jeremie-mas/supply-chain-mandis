@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/contexts/AuthContext';
-import { supabase } from '@/integrations/supabase/client';
+import { backend } from '@/lib/backend';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Ticket, Search, Eye, EyeOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/hooks/use-toast';
-import type { Tables } from '@/integrations/supabase/types';
+import type { Tables } from '@/lib/database.types';
 
 type Voucher = Tables<'vouchers'>;
 type Formule = Voucher['formule'];
@@ -35,7 +35,7 @@ const MyVouchers = () => {
     const fetchVouchers = async () => {
       if (!user) return;
       setLoading(true);
-      const { data, error } = await supabase
+      const { data, error } = await backend
         .from('vouchers')
         .select('*')
         .eq('assigned_to_user_id', user.id)

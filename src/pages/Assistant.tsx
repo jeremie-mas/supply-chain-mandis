@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { supabase } from "@/integrations/supabase/client";
+import { backend } from "@/lib/backend";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "@/hooks/use-toast";
 import { Bot, Send, Loader2, User as UserIcon, Sparkles } from "lucide-react";
@@ -36,13 +36,13 @@ export default function Assistant() {
     setInput("");
     setLoading(true);
     try {
-      const { data, error } = await supabase.functions.invoke("scm-assistant", {
+      const { data, error } = await backend.functions.invoke("scm-assistant", {
         body: { messages: next },
       });
 
-      // Extract the real error message from the Edge Function response body
+      // Extract the real error message from the backend response body
       if (error) {
-        // supabase-js wraps 4xx/5xx responses — try to get the body
+        // functions.invoke wraps 4xx/5xx responses — try to get the body
         let msg = error.message ?? "Échec de l'assistant";
         try {
           const ctx = (error as any).context;
