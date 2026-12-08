@@ -1,5 +1,15 @@
-# Proxy HTTPS de production : certificat Let's Encrypt automatique pour {$DOMAIN}.
-{$DOMAIN} {
+# Proxy de production.
+# - Seul sur le serveur : CADDY_SITE = le domaine, certificat Let's Encrypt automatique.
+# - Derrière un nginx existant qui gère le HTTPS : CADDY_SITE = :80 et TRUSTED_PROXIES = private_ranges
+#   (voir docs/deploiement.md, « Derrière un nginx existant »).
+{
+	servers {
+		# Proxys dont on accepte les en-têtes X-Forwarded-* (protocole d'origine, IP du client)
+		trusted_proxies static {$TRUSTED_PROXIES}
+	}
+}
+
+{$CADDY_SITE} {
 	encode zstd gzip
 
 	header {

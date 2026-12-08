@@ -38,6 +38,23 @@ python3 -c "import secrets; print(secrets.token_urlsafe(50))"
 
 Le certificat HTTPS est demandé au premier démarrage. Le domaine doit donc déjà pointer vers le serveur.
 
+
+### Derrière un nginx existant
+
+Si un nginx du serveur occupe déjà les ports 80 et 443 (autres sites, certificat Certbot), on ne laisse pas
+Caddy les prendre : il écoute en HTTP sur `127.0.0.1:3001` et nginx lui transmet tout le trafic du domaine.
+Dans `deploy/.env`, en plus de `DOMAIN` et `POSTGRES_PASSWORD` :
+
+```sh
+CADDY_SITE=:80                  # pas de certificat côté Caddy : nginx s'en charge
+TRUSTED_PROXIES=private_ranges  # Caddy croit nginx sur le protocole d'origine (https)
+HTTP_PORT=127.0.0.1:3001        # joignable uniquement depuis le serveur
+HTTPS_PORT=127.0.0.1:3443       # inutilisé dans ce mode
+```
+
+Côté nginx, un seul `location /` vers `127.0.0.1:3001`, avec les en-têtes `X-Forwarded-Proto` et WebSocket :
+modèle complet dans `deploy/nginx-proxy.conf.example`. Après modification : `sudo nginx -t && sudo systemctl reload nginx`.
+Sans `X-Forwarded-Proto: https`, Django redirigerait vers HTTPS en boucle.
 ## 3. Données de départ et premier administrateur
 
 ```sh
