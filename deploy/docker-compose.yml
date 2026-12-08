@@ -23,7 +23,8 @@ services:
   backend:
     build: ../backend
     restart: unless-stopped
-    env_file: backend.env
+    # Secrets du backend ; BACKEND_ENV_FILE permet de les garder ailleurs (ex. /opt/mandis/.env)
+    env_file: ${BACKEND_ENV_FILE:-backend.env}
     environment:
       DEBUG: "False"
       DB_ENGINE: django.db.backends.postgresql

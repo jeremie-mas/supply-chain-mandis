@@ -1,0 +1,15 @@
+# Modèle de docker-compose.yml « racine », pour piloter la stack depuis un dossier parent du dépôt.
+# Structure du serveur :
+#   /opt/mandis/
+#   ├── docker-compose.yml   ← ce fichier
+#   ├── .env                 ← toutes les variables (voir deploy/.env.example et deploy/backend.env.example)
+#   ├── frontend/            ← clone du dépôt (backend/, deploy/, mobile/, src/…)
+#   ├── backups/             ← sauvegardes (deploy/backup.sh avec BACKUP_DIR=/opt/mandis/backups)
+#   └── logs/
+# Commandes, depuis /opt/mandis : docker compose up -d --build | docker compose ps | docker compose logs -f
+name: mandis
+
+include:
+  - path: frontend/deploy/docker-compose.yml
+    # Variables de la stack (DOMAIN, POSTGRES_PASSWORD, mode proxy, BACKEND_ENV_FILE…)
+    env_file: .env

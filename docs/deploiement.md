@@ -55,6 +55,26 @@ HTTPS_PORT=127.0.0.1:3443       # inutilisé dans ce mode
 Côté nginx, un seul `location /` vers `127.0.0.1:3001`, avec les en-têtes `X-Forwarded-Proto` et WebSocket :
 modèle complet dans `deploy/nginx-proxy.conf.example`. Après modification : `sudo nginx -t && sudo systemctl reload nginx`.
 Sans `X-Forwarded-Proto: https`, Django redirigerait vers HTTPS en boucle.
+
+### Piloter depuis un dossier parent (structure `/opt/mandis`)
+
+Pour garder `docker-compose.yml` et `.env` à la racine d'un dossier serveur, avec le dépôt cloné dedans :
+
+```
+/opt/mandis/
+├── docker-compose.yml   ← copie de deploy/racine.docker-compose.yml.example (inclut frontend/deploy/docker-compose.yml)
+├── .env                 ← toutes les variables : celles de deploy/.env.example et de deploy/backend.env.example
+├── frontend/            ← clone du dépôt
+├── backend -> frontend/backend   (lien symbolique facultatif, pour retrouver le code Django à cet endroit)
+├── logs/
+└── backups/             ← sauvegardes
+```
+
+Dans `/opt/mandis/.env`, ajouter `BACKEND_ENV_FILE=/opt/mandis/.env` : le backend lit alors ses secrets
+(SECRET_KEY, admin, Brevo, Gemini) dans ce même fichier. Toutes les commandes se lancent depuis `/opt/mandis`
+(`docker compose up -d --build`, `docker compose ps`, `docker compose logs -f backend`). Mise à jour :
+`git -C frontend pull && docker compose up -d --build`. Sauvegarde :
+`COMPOSE_DIR=/opt/mandis BACKUP_DIR=/opt/mandis/backups /opt/mandis/frontend/deploy/backup.sh`.
 ## 3. Données de départ et premier administrateur
 
 ```sh
