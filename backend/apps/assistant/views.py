@@ -2,7 +2,7 @@
 
 Même comportement : rôles autorisés, périmètre pays, Gemini avec appels d'outils (5 tours
 maximum), nouvel essai sur 429 (3 tentatives, attente 3 s puis 6 s). La clé GEMINI_API_KEY
-se configure dans backend/.env ; elle part dans l'en-tête x-goog-api-key, pas dans l'URL.
+se configure dans backend/.env (deploy/backend.env en production) ; elle part dans l'en-tête x-goog-api-key, pas dans l'URL.
 """
 import logging
 import time
@@ -51,8 +51,9 @@ class AssistantView(APIView):
         if ctx['role'] not in ALLOWED_ROLES:
             return Response({'error': "Accès refusé à l'assistant"}, status=403)
         if not settings.GEMINI_API_KEY:
-            return Response({'error': 'Clé Gemini non configurée. Ajoutez GEMINI_API_KEY dans backend/.env '
-                                      'puis redémarrez le serveur Django.'}, status=500)
+            return Response({'error': 'Clé Gemini non configurée. Ajoutez GEMINI_API_KEY à la configuration du '
+                                      'serveur (backend/.env en local, deploy/backend.env en production), '
+                                      'puis redémarrez Django.'}, status=500)
 
         messages = request.data.get('messages') if isinstance(request.data, dict) else None
         messages = messages if isinstance(messages, list) else []

@@ -24,7 +24,7 @@ Emails (réinitialisation de mot de passe, invitations) : **Brevo** (SMTP `smtp-
 
 Temps réel : **interrogation toutes les 3 secondes** d'un journal des changements tenu par Django (sans Redis ni serveur supplémentaire), décidé le 2026-12-08.
 
-Reste à trancher : **l'hébergement en production** de PostgreSQL et des fichiers (S3/MinIO ou disque).
+Hébergement : **un VPS Linux avec Docker Compose** (PostgreSQL, Django, Caddy pour le front et le HTTPS), fichiers sur le disque du serveur, décidé le 2026-12-08. Application Android (Capacitor) abandonnée le même jour.
 
 ## Données existantes : non reprises (décision du 2026-12-07)
 
@@ -59,9 +59,9 @@ Les 25 étapes d'origine (tableaux A, B, C ci-dessous, gardés comme référence
 | 4 | ✅ Fait (voir le détail sous le tableau) | A7, A8, B9, B10 | — |
 | 5 | ✅ Fait (voir le détail sous le tableau) | B4, B5, B6, B7 | — |
 | 6 | ✅ Fait (voir le détail sous le tableau) | B11, A9 | — |
-| 7 | Mise en production : configuration, déploiement, recette de tous les écrans avec chaque rôle, création des comptes (sans reprise des données Supabase) | C2, C3, C4 | 2–3 j |
+| 7 | 🟡 Préparé : configuration, images Docker, guide et répétition locale faits. Reste le déploiement sur le VPS, la recette en ligne et la création des comptes (voir le détail sous le tableau) | C2, C3, C4 | 0,5–1 j |
 
-**Total restant : environ 2 à 3 jours** (bloc 7) (estimations « humaines » d'origine ; le rythme réel est plus rapide).
+**Total restant : environ 0,5 à 1 jour** (déploiement sur le VPS et recette) (estimations « humaines » d'origine ; le rythme réel est plus rapide).
 
 ---
 
@@ -83,6 +83,43 @@ Les 25 étapes d'origine (tableaux A, B, C ci-dessous, gardés comme référence
 | A9 | Tests de parité | Tests par rôle et par circuit, calqués sur le comportement Supabase (qui voit quoi, qui peut faire quoi, quels effets). | 4–5 j |
 
 
+
+### Détail du bloc 7 (préparé le 2026-12-08)
+
+- **Hébergement retenu** : VPS Linux et Docker Compose (`deploy/docker-compose.yml`), avec trois services :
+  - PostgreSQL 16 ;
+  - Django sous gunicorn (`backend/Dockerfile`) : migrations et fichiers statiques appliqués au démarrage,
+    contrôle de santé `/healthz` ;
+  - Caddy (`Dockerfile` racine et `deploy/Caddyfile`) : il sert le front, transmet l'API à Django et obtient
+    seul le certificat HTTPS Let's Encrypt. Il remplace l'ancien `nginx.conf`, qui ne servait que le front.
+- **Réglages de production** (`backend/config/settings.py`) :
+  - `DEBUG` désactivé par défaut ;
+  - HTTPS derrière le proxy, avec cookies sécurisés et `CSRF_TRUSTED_ORIGINS` ;
+  - HSTS activable par variable, une fois le HTTPS validé ;
+  - connexions PostgreSQL persistantes et journaux sur la console ;
+  - documentation de l'API réservée aux comptes staff.
+
+  `check --deploy` ne signale plus que HSTS, volontairement laissé à activer après validation.
+- **Configuration** : `deploy/.env.example` (domaine, mot de passe PostgreSQL) et
+  `deploy/backend.env.example` (clé secrète, premier administrateur, Brevo, Gemini). Les vrais fichiers sont
+  ignorés par git. L'adresse du premier administrateur se règle avec `SEED_ADMIN_EMAIL`.
+- **Sauvegardes** : `deploy/backup.sh` fait chaque jour un `pg_dump` et une archive des fichiers, avec 14 jours
+  conservés. Le guide décrit la restauration.
+- **Guide** : [docs/deploiement.md](deploiement.md) (installation, premier administrateur, recette, sauvegardes,
+  mises à jour, exploitation).
+- **Répétition locale de toute la pile** (`DOMAIN=localhost`) : les deux images se construisent et les trois
+  services démarrent en bonne santé. Ont été vérifiés : les données de départ, la redirection HTTP vers HTTPS,
+  le front, les fichiers statiques de l'admin, la connexion, une requête PostgREST, le temps réel, le dépôt de
+  fichier, le lien signé, la suppression, et la documentation de l'API refusée aux anonymes. La répétition a
+  révélé un oubli : `requests` (utilisé par l'assistant IA) manquait dans `requirements.txt`, et Django
+  n'aurait pas démarré. C'est corrigé.
+- **Application Android supprimée** à la demande (dossier `android/`, `capacitor.config.ts`, paquets
+  `@capacitor/*`). Le front ne les utilisait pas.
+- **Reste à faire, sur le serveur** :
+  1. Louer le VPS et faire pointer le domaine vers lui.
+  2. Remplir `deploy/.env` et `deploy/backend.env`, avec les identifiants Brevo et la clé Gemini.
+  3. Lancer `docker compose up -d --build`, puis `seed_data`.
+  4. Faire la recette en ligne (section 4 du guide), puis créer les comptes par invitation.
 
 ### Détail du bloc 6 (terminé le 2026-12-08)
 
@@ -330,7 +367,7 @@ Aujourd'hui : 35 fichiers, 118 `supabase.from`, 12 `auth`, 12 `storage`, 6 `chan
 
 ## Total
 
-Estimation d'origine : 44 à 50 jours. Après les étapes A0 à A4, le regroupement en blocs et l'abandon de la reprise des données : **environ 2 à 3 jours restants** (après le bloc 6 : la mise en production).
+Estimation d'origine : 44 à 50 jours. Après les étapes A0 à A4, le regroupement en blocs et l'abandon de la reprise des données : **environ 0,5 à 1 jour restant** (après la préparation du bloc 7 : le déploiement sur le VPS).
 
 ## Points d'attention
 

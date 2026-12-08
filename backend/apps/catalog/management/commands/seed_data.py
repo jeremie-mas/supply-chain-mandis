@@ -93,7 +93,7 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS('Données de démarrage prêtes.'))
 
     def _create_admin(self):
-        email = 'admin@mandis.dev'
+        email = os.getenv('SEED_ADMIN_EMAIL') or 'admin@mandis.dev'
         if User.objects.filter(email=email).exists():
             return
         # Mot de passe lu depuis SEED_ADMIN_PASSWORD, sinon généré (jamais de mot de passe fixe dans le dépôt)

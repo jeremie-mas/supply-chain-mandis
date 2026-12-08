@@ -1,0 +1,9 @@
+venv/
+.pgdata/
+storage_files/
+staticfiles/
+media/
+db.sqlite3
+.env
+**/__pycache__/
+*.pyc

@@ -1,0 +1,71 @@
+# Production sur un VPS : PostgreSQL, Django (gunicorn) et le front servi par Caddy (HTTPS automatique).
+#   cd deploy && cp .env.example .env && cp backend.env.example backend.env   (puis remplir)
+#   docker compose up -d --build
+# Guide complet : docs/deploiement.md
+name: mandis
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mandis
+      POSTGRES_USER: mandis
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?définir POSTGRES_PASSWORD dans deploy/.env}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mandis -d mandis"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ../backend
+    restart: unless-stopped
+    env_file: backend.env
+    environment:
+      DEBUG: "False"
+      DB_ENGINE: django.db.backends.postgresql
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: mandis
+      DB_USER: mandis
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_SSLMODE: disable
+      ALLOWED_HOSTS: ${DOMAIN:?définir DOMAIN dans deploy/.env},localhost
+      CSRF_TRUSTED_ORIGINS: https://${DOMAIN}
+      FRONTEND_URL: https://${DOMAIN}
+      FILES_ROOT: /data/files
+    volumes:
+      - files:/data/files
+      - static:/app/staticfiles
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    volumes:
+      - static:/srv/static:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  db-data:      # base PostgreSQL
+  files:        # avatars, documents, photos (buckets)
+  static:       # fichiers statiques de l'admin Django
+  caddy-data:   # certificats HTTPS
+  caddy-config:

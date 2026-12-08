@@ -17,7 +17,8 @@ try:
 except ImportError:
     pass
 
-DEBUG = os.getenv('DEBUG', 'True').lower() in ('true', '1', 'yes')
+# Désactivé par défaut : seul un backend/.env de développement met DEBUG=True.
+DEBUG = os.getenv('DEBUG', 'False').lower() in ('true', '1', 'yes')
 
 SECRET_KEY = os.getenv('SECRET_KEY', '')
 if not SECRET_KEY:
@@ -115,6 +116,9 @@ if DB_ENGINE == 'django.db.backends.postgresql':
             'OPTIONS': {
                 'sslmode': os.getenv('DB_SSLMODE', 'prefer'),
             },
+            # Connexions réutilisées entre les requêtes (secondes), vérifiées avant usage
+            'CONN_MAX_AGE': int(os.getenv('DB_CONN_MAX_AGE', '60')),
+            'CONN_HEALTH_CHECKS': True,
         }
     }
 else:
@@ -243,8 +247,33 @@ SPECTACULAR_SETTINGS = {
     'DESCRIPTION': 'REST API pour la gestion de la chaîne d\'approvisionnement Supply Chain Mandis',
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,
+    # En production, la documentation de l'API est réservée aux comptes staff
+    'SERVE_PERMISSIONS': ['rest_framework.permissions.AllowAny' if DEBUG else 'rest_framework.permissions.IsAdminUser'],
 }
 
 # Assistant IA (Gemini), remplace la fonction Supabase scm-assistant
 GEMINI_API_KEY = os.getenv('GEMINI_API_KEY', '')
 GEMINI_MODEL = os.getenv('GEMINI_MODEL', 'gemini-2.0-flash')
+
+
+# Production : derrière le proxy HTTPS (Caddy, voir docker-compose.yml et docs/deploiement.md)
+CSRF_TRUSTED_ORIGINS = [o.strip() for o in os.getenv('CSRF_TRUSTED_ORIGINS', '').split(',') if o.strip()]
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SECURE_SSL_REDIRECT = os.getenv('SECURE_SSL_REDIRECT', 'True').lower() in ('true', '1', 'yes')
+    SECURE_REDIRECT_EXEMPT = [r'^healthz$']  # contrôle de santé interne de Docker, en HTTP
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    # À activer une fois le HTTPS validé (31536000 = 1 an) : le navigateur refusera ensuite le HTTP
+    SECURE_HSTS_SECONDS = int(os.getenv('SECURE_HSTS_SECONDS', '0'))
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = os.getenv('SECURE_HSTS_INCLUDE_SUBDOMAINS', 'False').lower() in ('true', '1', 'yes')
+
+# Journaux sur la sortie standard (lus par `docker compose logs`)
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {'simple': {'format': '{asctime} {levelname} {name} : {message}', 'style': '{'}},
+    'handlers': {'console': {'class': 'logging.StreamHandler', 'formatter': 'simple'}},
+    'root': {'handlers': ['console'], 'level': os.getenv('LOG_LEVEL', 'INFO')},
+    'loggers': {'django.db.backends': {'level': 'WARNING'}},
+}

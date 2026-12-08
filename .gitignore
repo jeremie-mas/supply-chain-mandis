@@ -24,3 +24,7 @@ backend/.env
 *.njsproj
 *.sln
 *.sw?
+
+# Déploiement : secrets et sauvegardes du serveur
+deploy/backend.env
+deploy/backups/

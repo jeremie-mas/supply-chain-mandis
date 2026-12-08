@@ -7,6 +7,7 @@ from apps.common.postgrest import PostgrestView, RpcView
 from apps.documents import storage
 from apps.realtime.views import ChangesView
 from apps.assistant.views import AssistantView
+from apps.common.health import healthz
 
 
 urlpatterns = [
@@ -26,6 +27,7 @@ urlpatterns = [
     path('rest/v1/<str:table_name>', PostgrestView.as_view()),
 
     # Fichiers, mêmes chemins que Supabase Storage
+    path('healthz', healthz),
     path('api/v1/assistant/', AssistantView.as_view()),
     path('realtime/v1/changes', ChangesView.as_view()),
     path('storage/v1/object/sign/<str:bucket>/<path:key>', storage.SignView.as_view()),
