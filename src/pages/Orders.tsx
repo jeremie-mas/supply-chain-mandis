@@ -5,6 +5,7 @@ import { PAYS_LIST } from '@/types/auth';
 import { backend } from '@/lib/backend';
 import { useViewSettings } from '@/hooks/useModuleAccess';
 import { Card, CardContent } from '@/components/ui/card';
+import { StatCard } from '@/components/StatCard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -628,14 +629,8 @@ const Orders = () => {
       {/* Stats */}
       {isSelfOrderer ? (
         <div className="grid gap-4 grid-cols-2">
-          <Card><CardContent className="p-4 flex items-center gap-4">
-            <div className="p-3 rounded-xl bg-amber-500/10"><Clock className="h-5 w-5 text-amber-500" /></div>
-            <div><p className="text-2xl font-bold">{stats.enCours}</p><p className="text-sm text-muted-foreground">En cours</p></div>
-          </CardContent></Card>
-          <Card><CardContent className="p-4 flex items-center gap-4">
-            <div className="p-3 rounded-xl bg-emerald-500/10"><CheckCircle className="h-5 w-5 text-emerald-500" /></div>
-            <div><p className="text-2xl font-bold">{stats.livrees}</p><p className="text-sm text-muted-foreground">Livrées</p></div>
-          </CardContent></Card>
+          <StatCard icon={Clock} tone="amber" value={stats.enCours} label="En cours" />
+          <StatCard icon={CheckCircle} tone="emerald" value={stats.livrees} label="Livrées" />
         </div>
       ) : (
         <>
@@ -646,22 +641,10 @@ const Orders = () => {
             </div>
           )}
           <div className="grid gap-4 md:grid-cols-4">
-            {v('kpi_total') && <Card><CardContent className="p-4 flex items-center gap-4">
-              <div className="p-3 rounded-xl bg-blue-500/10"><ShoppingCart className="h-5 w-5 text-blue-500" /></div>
-              <div><p className="text-2xl font-bold">{stats.total}</p><p className="text-sm text-muted-foreground">Total commandes</p></div>
-            </CardContent></Card>}
-            {v('kpi_en_cours') && <Card><CardContent className="p-4 flex items-center gap-4">
-              <div className="p-3 rounded-xl bg-amber-500/10"><Clock className="h-5 w-5 text-amber-500" /></div>
-              <div><p className="text-2xl font-bold">{stats.enCours}</p><p className="text-sm text-muted-foreground">En cours</p></div>
-            </CardContent></Card>}
-            {v('kpi_livrees') && <Card><CardContent className="p-4 flex items-center gap-4">
-              <div className="p-3 rounded-xl bg-emerald-500/10"><CheckCircle className="h-5 w-5 text-emerald-500" /></div>
-              <div><p className="text-2xl font-bold">{stats.livrees}</p><p className="text-sm text-muted-foreground">Livrées</p></div>
-            </CardContent></Card>}
-            {v('kpi_ca') && <Card><CardContent className="p-4 flex items-center gap-4">
-              <div className="p-3 rounded-xl bg-purple-500/10"><ShoppingCart className="h-5 w-5 text-purple-500" /></div>
-              <div><p className="text-2xl font-bold">{formatCFA(stats.ca)}</p><p className="text-sm text-muted-foreground">Chiffre d'affaires</p></div>
-            </CardContent></Card>}
+            {v('kpi_total') && <StatCard icon={ShoppingCart} tone="blue" value={stats.total} label="Total commandes" />}
+            {v('kpi_en_cours') && <StatCard icon={Clock} tone="amber" value={stats.enCours} label="En cours" />}
+            {v('kpi_livrees') && <StatCard icon={CheckCircle} tone="emerald" value={stats.livrees} label="Livrées" />}
+            {v('kpi_ca') && <StatCard icon={ShoppingCart} tone="purple" value={formatCFA(stats.ca)} label="Chiffre d'affaires" />}
           </div>
         </>
       )}

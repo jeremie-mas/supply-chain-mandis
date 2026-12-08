@@ -194,15 +194,15 @@ const UserSettings = () => {
       </div>
 
       {/* NW Partner card */}
-      <div className="rounded-xl overflow-hidden border border-[#1D44E8]/20 shadow-sm">
-        <div className="bg-[#1D44E8] px-5 py-4 flex items-center justify-between">
+      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-primary to-[hsl(262_70%_55%)] shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+        <div className="px-5 py-4 flex items-center justify-between">
           <NewWorldLogo className="h-12 w-auto" />
           <div className="text-right">
             <p className="text-white/60 text-xs font-medium uppercase tracking-widest">Partenaire</p>
             <p className="text-white font-bold text-base">{NW_ROLE_LABELS[user.role] ?? roleConfig.label}</p>
           </div>
         </div>
-        <div className="bg-[#0F2899] px-5 py-2.5 flex items-center gap-3">
+        <div className="bg-black/15 px-5 py-2.5 flex items-center gap-3">
           <Tv className="h-4 w-4 text-white/50 shrink-0" />
           <p className="text-white/70 text-sm flex-1">Distribution officielle New World TV — Afrique de l'Ouest</p>
           {user.paysId && (

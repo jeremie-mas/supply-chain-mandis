@@ -9,6 +9,7 @@ import { isFieldPartnerRole, isGlobalRole } from '@/lib/roles';
 import { PAYS_LIST } from '@/types/auth';
 import { logActivity } from '@/lib/activityLogger';
 import { Card, CardContent } from '@/components/ui/card';
+import { StatCard } from '@/components/StatCard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -392,18 +393,9 @@ const Deliveries = () => {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <Card><CardContent className="p-4 flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-cyan-500/10"><Truck className="h-5 w-5 text-cyan-500" /></div>
-            <div><p className="text-xl font-bold">{toConfirm.length}</p><p className="text-xs text-muted-foreground">À confirmer</p></div>
-          </CardContent></Card>
-          <Card><CardContent className="p-4 flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-emerald-500/10"><CheckCircle2 className="h-5 w-5 text-emerald-500" /></div>
-            <div><p className="text-xl font-bold">{confirmed.length}</p><p className="text-xs text-muted-foreground">Confirmées</p></div>
-          </CardContent></Card>
-          <Card><CardContent className="p-4 flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-red-500/10"><AlertTriangle className="h-5 w-5 text-red-500" /></div>
-            <div><p className="text-xl font-bold">{litige.length}</p><p className="text-xs text-muted-foreground">Litiges</p></div>
-          </CardContent></Card>
+          <StatCard icon={Truck} tone="cyan" value={toConfirm.length} label="À confirmer" />
+          <StatCard icon={CheckCircle2} tone="emerald" value={confirmed.length} label="Confirmées" />
+          <StatCard icon={AlertTriangle} tone="red" value={litige.length} label="Litiges" />
         </div>
 
         {/* À confirmer */}
@@ -592,22 +584,13 @@ const Deliveries = () => {
         {/* Stats */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           {v('kpi_en_cours') && (
-            <Card><CardContent className="p-4 flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-amber-500/10"><Package className="h-5 w-5 text-amber-500" /></div>
-              <div><p className="text-xl font-bold">{toShip.length}</p><p className="text-xs text-muted-foreground">À expédier</p></div>
-            </CardContent></Card>
+            <StatCard icon={Package} tone="amber" value={toShip.length} label="À expédier" />
           )}
           {v('kpi_livrees') && (
-            <Card><CardContent className="p-4 flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-blue-500/10"><Truck className="h-5 w-5 text-blue-500" /></div>
-              <div><p className="text-xl font-bold">{inTransit.length}</p><p className="text-xs text-muted-foreground">En transit</p></div>
-            </CardContent></Card>
+            <StatCard icon={Truck} tone="blue" value={inTransit.length} label="En transit" />
           )}
           {v('kpi_conformes') && (
-            <Card><CardContent className="p-4 flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-emerald-500/10"><CheckCircle2 className="h-5 w-5 text-emerald-500" /></div>
-              <div><p className="text-xl font-bold">{delivered.length}</p><p className="text-xs text-muted-foreground">Livrées</p></div>
-            </CardContent></Card>
+            <StatCard icon={CheckCircle2} tone="emerald" value={delivered.length} label="Livrées" />
           )}
         </div>
 
@@ -822,22 +805,13 @@ const Deliveries = () => {
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           {v('kpi_en_cours') && (
-            <Card><CardContent className="p-4 flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-amber-500/10"><Package className="h-5 w-5 text-amber-500" /></div>
-              <div><p className="text-xl font-bold">{toShip.length}</p><p className="text-xs text-muted-foreground">À expédier</p></div>
-            </CardContent></Card>
+            <StatCard icon={Package} tone="amber" value={toShip.length} label="À expédier" />
           )}
           {v('kpi_livrees') && (
-            <Card><CardContent className="p-4 flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-blue-500/10"><Truck className="h-5 w-5 text-blue-500" /></div>
-              <div><p className="text-xl font-bold">{inTransit.length}</p><p className="text-xs text-muted-foreground">En transit</p></div>
-            </CardContent></Card>
+            <StatCard icon={Truck} tone="blue" value={inTransit.length} label="En transit" />
           )}
           {v('kpi_conformes') && (
-            <Card><CardContent className="p-4 flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-emerald-500/10"><CheckCircle2 className="h-5 w-5 text-emerald-500" /></div>
-              <div><p className="text-xl font-bold">{delivered.length}</p><p className="text-xs text-muted-foreground">Livrées</p></div>
-            </CardContent></Card>
+            <StatCard icon={CheckCircle2} tone="emerald" value={delivered.length} label="Livrées" />
           )}
         </div>
 

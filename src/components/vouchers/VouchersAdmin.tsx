@@ -5,6 +5,7 @@ import { PAYS_LIST } from '@/types/auth';
 import { logActivity } from '@/lib/activityLogger';
 import { backend } from '@/lib/backend';
 import { Card, CardContent } from '@/components/ui/card';
+import { StatCard } from '@/components/StatCard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -514,22 +515,10 @@ const VouchersAdmin = () => {
         <Badge variant="secondary">{kpiLabel}</Badge>
       </div>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-blue-500/10"><Ticket className="h-5 w-5 text-blue-500" /></div>
-          <div><p className="text-2xl font-bold">{total}</p><p className="text-sm text-muted-foreground">Total</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-emerald-500/10"><CheckCircle2 className="h-5 w-5 text-emerald-500" /></div>
-          <div><p className="text-2xl font-bold">{available}</p><p className="text-sm text-muted-foreground">Disponibles</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-amber-500/10"><UserCheck className="h-5 w-5 text-amber-500" /></div>
-          <div><p className="text-2xl font-bold">{assigned}</p><p className="text-sm text-muted-foreground">Attribués</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-slate-500/10"><Hourglass className="h-5 w-5 text-slate-500" /></div>
-          <div><p className="text-2xl font-bold">{used}</p><p className="text-sm text-muted-foreground">Utilisés</p></div>
-        </CardContent></Card>
+        <StatCard icon={Ticket} tone="blue" value={total} label="Total" />
+        <StatCard icon={CheckCircle2} tone="emerald" value={available} label="Disponibles" />
+        <StatCard icon={UserCheck} tone="amber" value={assigned} label="Attribués" />
+        <StatCard icon={Hourglass} tone="slate" value={used} label="Utilisés" />
       </div>
 
       <Card>

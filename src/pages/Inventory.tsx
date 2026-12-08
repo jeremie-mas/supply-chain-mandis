@@ -9,6 +9,7 @@ import VouchersAdmin from '@/components/vouchers/VouchersAdmin';
 import DecodersList from '@/components/decoders/DecodersList';
 import { backend } from '@/lib/backend';
 import { Card, CardContent } from '@/components/ui/card';
+import { StatCard } from '@/components/StatCard';
 import { useViewSettings } from '@/hooks/useModuleAccess';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -544,26 +545,11 @@ const Inventory = () => {
 
       {/* Stats */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
-        {v('kpi_references') && <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-blue-500/10"><Package className="h-5 w-5 text-blue-500" /></div>
-          <div><p className="text-2xl font-bold">{stockItems.length}</p><p className="text-sm text-muted-foreground">Références</p></div>
-        </CardContent></Card>}
-        {v('kpi_cartons') && <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-emerald-500/10"><BoxIcon className="h-5 w-5 text-emerald-500" /></div>
-          <div><p className="text-2xl font-bold">{totalCartons}</p><p className="text-sm text-muted-foreground">Cartons décodeurs</p></div>
-        </CardContent></Card>}
-        {v('kpi_kits') && <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-cyan-500/10"><BoxIcon className="h-5 w-5 text-cyan-500" /></div>
-          <div><p className="text-2xl font-bold">{totalKits}</p><p className="text-sm text-muted-foreground">Kits paraboles</p></div>
-        </CardContent></Card>}
-        {v('kpi_vouchers') && <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-purple-500/10"><Package className="h-5 w-5 text-purple-500" /></div>
-          <div><p className="text-2xl font-bold">{totalVouchers.toLocaleString()}</p><p className="text-sm text-muted-foreground">Vouchers en stock</p></div>
-        </CardContent></Card>}
-        {v('kpi_alertes') && <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-amber-500/10"><AlertTriangle className="h-5 w-5 text-amber-500" /></div>
-          <div><p className="text-2xl font-bold">{lowStockItems.length}</p><p className="text-sm text-muted-foreground">Alertes stock bas</p></div>
-        </CardContent></Card>}
+        {v('kpi_references') && <StatCard icon={Package} tone="blue" value={stockItems.length} label="Références" />}
+        {v('kpi_cartons') && <StatCard icon={BoxIcon} tone="emerald" value={totalCartons} label="Cartons décodeurs" />}
+        {v('kpi_kits') && <StatCard icon={BoxIcon} tone="cyan" value={totalKits} label="Kits paraboles" />}
+        {v('kpi_vouchers') && <StatCard icon={Package} tone="purple" value={totalVouchers.toLocaleString()} label="Vouchers en stock" />}
+        {v('kpi_alertes') && <StatCard icon={AlertTriangle} tone="amber" value={lowStockItems.length} label="Alertes stock bas" />}
       </div>
 
       <Tabs defaultValue="inventory" className="space-y-4">

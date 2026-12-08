@@ -257,7 +257,7 @@ export function AppSidebar() {
             >
               <Avatar className="h-9 w-9">
                 <AvatarImage src={user?.avatarUrl} alt={`${user?.firstName} ${user?.lastName}`} />
-                <AvatarFallback className={`text-sm text-white ${isNWRole ? 'bg-[#1D44E8]' : 'bg-[#F07800]'}`}>
+                <AvatarFallback className="bg-primary text-sm font-semibold text-primary-foreground">
                   {user?.firstName?.[0]}{user?.lastName?.[0]}
                 </AvatarFallback>
               </Avatar>

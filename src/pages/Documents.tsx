@@ -4,6 +4,7 @@ import { PAYS_LIST } from '@/types/auth';
 import { isGlobalRole } from '@/lib/roles';
 import { backend } from '@/lib/backend';
 import { Card, CardContent } from '@/components/ui/card';
+import { StatCard } from '@/components/StatCard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -215,18 +216,9 @@ const Documents = () => {
 
       {/* Stats */}
       <div className="grid gap-4 md:grid-cols-3">
-        <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-blue-500/10"><FileText className="h-5 w-5 text-blue-500" /></div>
-          <div><p className="text-2xl font-bold">{documents.length}</p><p className="text-sm text-muted-foreground">Documents</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-emerald-500/10"><File className="h-5 w-5 text-emerald-500" /></div>
-          <div><p className="text-2xl font-bold">{new Set(documents.map(d => d.category)).size}</p><p className="text-sm text-muted-foreground">Catégories</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-purple-500/10"><FileSpreadsheet className="h-5 w-5 text-purple-500" /></div>
-          <div><p className="text-2xl font-bold">{formatFileSize(documents.reduce((s, d) => s + d.file_size, 0))}</p><p className="text-sm text-muted-foreground">Taille totale</p></div>
-        </CardContent></Card>
+        <StatCard icon={FileText} tone="blue" value={documents.length} label="Documents" />
+        <StatCard icon={File} tone="emerald" value={new Set(documents.map(d => d.category)).size} label="Catégories" />
+        <StatCard icon={FileSpreadsheet} tone="purple" value={formatFileSize(documents.reduce((s, d) => s + d.file_size, 0))} label="Taille totale" />
       </div>
 
       {/* Table */}

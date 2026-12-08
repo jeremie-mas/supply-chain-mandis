@@ -5,6 +5,7 @@ import { PAYS_LIST } from '@/types/auth';
 import { logActivity } from '@/lib/activityLogger';
 import { backend } from '@/lib/backend';
 import { Card, CardContent } from '@/components/ui/card';
+import { StatCard } from '@/components/StatCard';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -257,18 +258,9 @@ const DecodersList = () => {
 
       {/* Stats */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-blue-500/10"><Cpu className="h-5 w-5 text-blue-500" /></div>
-          <div><p className="text-2xl font-bold">{totalDecoders}</p><p className="text-sm text-muted-foreground">Décodeurs</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-amber-500/10"><Boxes className="h-5 w-5 text-amber-500" /></div>
-          <div><p className="text-2xl font-bold">{totalCartons}</p><p className="text-sm text-muted-foreground">Cartons</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-emerald-500/10"><Package className="h-5 w-5 text-emerald-500" /></div>
-          <div><p className="text-2xl font-bold">{inStock}</p><p className="text-sm text-muted-foreground">En stock</p></div>
-        </CardContent></Card>
+        <StatCard icon={Cpu} tone="blue" value={totalDecoders} label="Décodeurs" />
+        <StatCard icon={Boxes} tone="amber" value={totalCartons} label="Cartons" />
+        <StatCard icon={Package} tone="emerald" value={inStock} label="En stock" />
       </div>
 
       <Card>

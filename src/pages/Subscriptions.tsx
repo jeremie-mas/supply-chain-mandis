@@ -3,6 +3,7 @@ import { backend } from '@/lib/backend';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { StatCard } from '@/components/StatCard';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -144,28 +145,16 @@ export default function Subscriptions() {
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {col('kpi_total') && (
-          <Card><CardContent className="p-4 flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-primary/10 text-primary"><Tv className="h-5 w-5" /></div>
-            <div><p className="text-xl font-bold">{stats.total}</p><p className="text-xs text-muted-foreground">Total abonnements</p></div>
-          </CardContent></Card>
+          <StatCard icon={Tv} tone="primary" value={stats.total} label="Total abonnements" />
         )}
         {col('kpi_en_attente') && (
-          <Card><CardContent className="p-4 flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-amber-500/10 text-amber-600"><Clock className="h-5 w-5" /></div>
-            <div><p className="text-xl font-bold">{stats.enAttente}</p><p className="text-xs text-muted-foreground">En attente</p></div>
-          </CardContent></Card>
+          <StatCard icon={Clock} tone="amber" value={stats.enAttente} label="En attente" />
         )}
         {col('kpi_valides') && (
-          <Card><CardContent className="p-4 flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-emerald-500/10 text-emerald-600"><CheckCircle className="h-5 w-5" /></div>
-            <div><p className="text-xl font-bold">{stats.valides}</p><p className="text-xs text-muted-foreground">Validés</p></div>
-          </CardContent></Card>
+          <StatCard icon={CheckCircle} tone="emerald" value={stats.valides} label="Validés" />
         )}
         {col('kpi_mensuels') && (
-          <Card><CardContent className="p-4 flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-blue-500/10 text-blue-600"><Calendar className="h-5 w-5" /></div>
-            <div><p className="text-xl font-bold">{stats.thisMonth}</p><p className="text-xs text-muted-foreground">Ce mois-ci</p></div>
-          </CardContent></Card>
+          <StatCard icon={Calendar} tone="blue" value={stats.thisMonth} label="Ce mois-ci" />
         )}
       </div>
 

@@ -4,6 +4,7 @@ import { useViewSettings } from '@/hooks/useModuleAccess';
 import { PAYS_LIST } from '@/types/auth';
 import { backend } from '@/lib/backend';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { StatCard } from '@/components/StatCard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -382,63 +383,25 @@ const ShopsTracking = () => {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {v('kpi_total_boutiques') && (
-          <Card className="border border-border/60 shadow-sm">
-            <CardContent className="p-4 flex items-center gap-4">
-              <div className="p-3 rounded-xl bg-primary/10 text-primary">
-                <Store className="h-6 w-6" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold">{totalBoutiquesCount}</p>
-                <p className="text-xs text-muted-foreground">
-                  <span className="text-emerald-600 font-semibold">{activeBoutiquesCount} actives</span> sur les 30 derniers jours
-                </p>
-              </div>
-            </CardContent>
-          </Card>
+          <StatCard
+            icon={Store}
+            tone="primary"
+            value={totalBoutiquesCount}
+            label="Boutiques"
+            hint={<><span className="font-semibold text-emerald-600">{activeBoutiquesCount} actives</span> sur les 30 derniers jours</>}
+          />
         )}
 
         {v('kpi_ca_total') && (
-          <Card className="border border-border/60 shadow-sm">
-            <CardContent className="p-4 flex items-center gap-4">
-              <div className="p-3 rounded-xl bg-emerald-500/10 text-emerald-600">
-                <DollarSign className="h-6 w-6" />
-              </div>
-              <div>
-                <p className="text-xl font-bold">{formatCFA(totalGlobalCA)}</p>
-                <p className="text-xs text-muted-foreground">Chiffre d'affaires global boutiques</p>
-              </div>
-            </CardContent>
-          </Card>
+          <StatCard icon={DollarSign} tone="emerald" value={formatCFA(totalGlobalCA)} label="CA global boutiques" />
         )}
 
         {v('kpi_stock_total') && (
-          <Card className="border border-border/60 shadow-sm">
-            <CardContent className="p-4 flex items-center gap-4">
-              <div className="p-3 rounded-xl bg-blue-500/10 text-blue-600">
-                <BoxIcon className="h-6 w-6" />
-              </div>
-              <div>
-                <p className="text-xl font-bold">
-                  {totalGlobalDecodeurs} <span className="text-xs font-normal text-muted-foreground">cartons</span> / {totalGlobalKits} <span className="text-xs font-normal text-muted-foreground">kits</span>
-                </p>
-                <p className="text-xs text-muted-foreground">Matériel total livré aux boutiques</p>
-              </div>
-            </CardContent>
-          </Card>
+          <StatCard icon={BoxIcon} tone="blue" value={<>{totalGlobalDecodeurs} <span className="text-xs font-normal text-muted-foreground">cartons</span> / {totalGlobalKits} <span className="text-xs font-normal text-muted-foreground">kits</span></>} label="Matériel livré" />
         )}
 
         {v('kpi_abonnements') && (
-          <Card className="border border-border/60 shadow-sm">
-            <CardContent className="p-4 flex items-center gap-4">
-              <div className="p-3 rounded-xl bg-purple-500/10 text-purple-600">
-                <Tv className="h-6 w-6" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold">{totalGlobalSubs}</p>
-                <p className="text-xs text-muted-foreground">Abonnements souscrits en boutique</p>
-              </div>
-            </CardContent>
-          </Card>
+          <StatCard icon={Tv} tone="purple" value={totalGlobalSubs} label="Abonnements en boutique" />
         )}
       </div>
 

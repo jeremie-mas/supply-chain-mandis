@@ -29,15 +29,15 @@ const NewWorldLogo = ({ className }: { className?: string }) => (
 );
 
 const NewWorldPartnerCard = ({ role, paysId }: { role: UserRole; paysId?: string }) => (
-  <div className="rounded-xl overflow-hidden border border-[#1D44E8]/20 shadow-md">
-    <div className="bg-[#1D44E8] px-6 py-5 flex items-center justify-between">
+  <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-primary to-[hsl(262_70%_55%)] shadow-[0_1px_2px_rgba(16,24,40,0.04)]">
+    <div className="px-6 py-5 flex items-center justify-between">
       <NewWorldLogo className="h-14 w-auto" />
       <div className="text-right">
         <p className="text-white/70 text-xs font-medium uppercase tracking-widest">Partenaire</p>
         <p className="text-white font-bold text-lg">{NW_ROLE_LABELS[role]}</p>
       </div>
     </div>
-    <div className="bg-[#0F2899] px-6 py-3 flex items-center gap-4">
+    <div className="bg-black/15 px-6 py-3 flex items-center gap-4">
       <Tv className="h-4 w-4 text-white/60 shrink-0" />
       <p className="text-white/80 text-sm">Distribution officielle New World TV — Afrique de l'Ouest</p>
       {paysId && (

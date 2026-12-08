@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
+import { StatCard } from '@/components/StatCard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -274,22 +275,10 @@ const UsersAdmin = () => {
 
       {/* Stats */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-primary/10"><Users className="h-5 w-5 text-primary" /></div>
-          <div><p className="text-2xl font-bold">{stats.total}</p><p className="text-sm text-muted-foreground">Total</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-emerald-500/10"><UserCheck className="h-5 w-5 text-emerald-500" /></div>
-          <div><p className="text-2xl font-bold">{stats.active}</p><p className="text-sm text-muted-foreground">Actifs</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-destructive/10"><UserX className="h-5 w-5 text-destructive" /></div>
-          <div><p className="text-2xl font-bold">{stats.inactive}</p><p className="text-sm text-muted-foreground">Inactifs</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-accent"><Shield className="h-5 w-5 text-primary" /></div>
-          <div><p className="text-2xl font-bold">{stats.roles}</p><p className="text-sm text-muted-foreground">Rôles</p></div>
-        </CardContent></Card>
+        <StatCard icon={Users} tone="primary" value={stats.total} label="Total" />
+        <StatCard icon={UserCheck} tone="emerald" value={stats.active} label="Actifs" />
+        <StatCard icon={UserX} tone="red" value={stats.inactive} label="Inactifs" />
+        <StatCard icon={Shield} tone="primary" value={stats.roles} label="Rôles" />
       </div>
 
       {/* Users Table */}

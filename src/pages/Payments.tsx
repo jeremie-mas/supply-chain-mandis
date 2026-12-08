@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { StatCard } from '@/components/StatCard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -455,18 +456,9 @@ const Payments = () => {
 
         {/* KPIs */}
         <div className="grid grid-cols-3 gap-4">
-          <Card><CardContent className="p-4 flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-amber-500/10"><Clock className="h-5 w-5 text-amber-500" /></div>
-            <div><p className="text-xl font-bold">{ordersToPayNow.length}</p><p className="text-xs text-muted-foreground">À payer</p></div>
-          </CardContent></Card>
-          <Card><CardContent className="p-4 flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-blue-500/10"><CreditCard className="h-5 w-5 text-blue-500" /></div>
-            <div><p className="text-xl font-bold">{ordersInValidation.length}</p><p className="text-xs text-muted-foreground">En validation</p></div>
-          </CardContent></Card>
-          <Card><CardContent className="p-4 flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-emerald-500/10"><CheckCircle className="h-5 w-5 text-emerald-500" /></div>
-            <div><p className="text-xl font-bold">{ordersPaid.length}</p><p className="text-xs text-muted-foreground">Payées</p></div>
-          </CardContent></Card>
+          <StatCard icon={Clock} tone="amber" value={ordersToPayNow.length} label="À payer" />
+          <StatCard icon={CreditCard} tone="blue" value={ordersInValidation.length} label="En validation" />
+          <StatCard icon={CheckCircle} tone="emerald" value={ordersPaid.length} label="Payées" />
         </div>
 
         {/* À payer */}
@@ -658,22 +650,10 @@ const Payments = () => {
 
       {/* Stats */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {v('kpi_total_paiements') && <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-blue-500/10"><Wallet className="h-5 w-5 text-blue-500" /></div>
-          <div><p className="text-2xl font-bold">{formatCFA(stats.total)}</p><p className="text-sm text-muted-foreground">Total paiements</p></div>
-        </CardContent></Card>}
-        {v('kpi_valides') && <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-emerald-500/10"><CheckCircle className="h-5 w-5 text-emerald-500" /></div>
-          <div><p className="text-2xl font-bold">{formatCFA(stats.valides)}</p><p className="text-sm text-muted-foreground">Validés</p></div>
-        </CardContent></Card>}
-        {v('kpi_en_attente') && <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-amber-500/10"><Clock className="h-5 w-5 text-amber-500" /></div>
-          <div><p className="text-2xl font-bold">{formatCFA(stats.enAttente)}</p><p className="text-sm text-muted-foreground">En attente</p></div>
-        </CardContent></Card>}
-        {v('kpi_rejetes') && <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-red-500/10"><XCircle className="h-5 w-5 text-red-500" /></div>
-          <div><p className="text-2xl font-bold">{stats.rejetes}</p><p className="text-sm text-muted-foreground">Rejetés</p></div>
-        </CardContent></Card>}
+        {v('kpi_total_paiements') && <StatCard icon={Wallet} tone="blue" value={formatCFA(stats.total)} label="Total paiements" />}
+        {v('kpi_valides') && <StatCard icon={CheckCircle} tone="emerald" value={formatCFA(stats.valides)} label="Validés" />}
+        {v('kpi_en_attente') && <StatCard icon={Clock} tone="amber" value={formatCFA(stats.enAttente)} label="En attente" />}
+        {v('kpi_rejetes') && <StatCard icon={XCircle} tone="red" value={stats.rejetes} label="Rejetés" />}
       </div>
 
       {/* Tabs */}

@@ -5,6 +5,7 @@ import { isGlobalRole } from '@/lib/roles';
 import { useViewSettings } from '@/hooks/useModuleAccess';
 import { backend } from '@/lib/backend';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { StatCard } from '@/components/StatCard';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -215,22 +216,10 @@ const Reports = () => {
 
       {/* Quick stats */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-blue-500/10"><Wallet className="h-5 w-5 text-blue-500" /></div>
-          <div><p className="text-2xl font-bold">{filteredPayments.length}</p><p className="text-sm text-muted-foreground">Paiements</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-emerald-500/10"><ShoppingCart className="h-5 w-5 text-emerald-500" /></div>
-          <div><p className="text-2xl font-bold">{filteredOrders.length}</p><p className="text-sm text-muted-foreground">Commandes</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-amber-500/10"><Package className="h-5 w-5 text-amber-500" /></div>
-          <div><p className="text-2xl font-bold">{filteredStock.length}</p><p className="text-sm text-muted-foreground">Produits en stock</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-purple-500/10"><BarChart3 className="h-5 w-5 text-purple-500" /></div>
-          <div><p className="text-2xl font-bold">{formatCFA(filteredOrders.filter(o => o.statut !== 'Annulée').reduce((s, o) => s + o.montant, 0))}</p><p className="text-sm text-muted-foreground">CA total</p></div>
-        </CardContent></Card>
+        <StatCard icon={Wallet} tone="blue" value={filteredPayments.length} label="Paiements" />
+        <StatCard icon={ShoppingCart} tone="emerald" value={filteredOrders.length} label="Commandes" />
+        <StatCard icon={Package} tone="amber" value={filteredStock.length} label="Produits en stock" />
+        <StatCard icon={BarChart3} tone="purple" value={formatCFA(filteredOrders.filter(o => o.statut !== 'Annulée').reduce((s, o) => s + o.montant, 0))} label="CA total" />
       </div>
 
       <Tabs defaultValue="payments" className="space-y-4">

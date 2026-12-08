@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { StatCard } from '@/components/StatCard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -122,22 +123,10 @@ const Countries = () => {
 
       {/* KPI Cards */}
       <div className="grid gap-4 md:grid-cols-4">
-        <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-blue-500/10"><Globe className="h-5 w-5 text-blue-500" /></div>
-          <div><p className="text-2xl font-bold">{PAYS_LIST.length}</p><p className="text-sm text-muted-foreground">Pays configurés</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-emerald-500/10"><Users className="h-5 w-5 text-emerald-500" /></div>
-          <div><p className="text-2xl font-bold">{loading ? '—' : totalUsers}</p><p className="text-sm text-muted-foreground">Utilisateurs total</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-amber-500/10"><ShoppingCart className="h-5 w-5 text-amber-500" /></div>
-          <div><p className="text-2xl font-bold">{loading ? '—' : totalOrders}</p><p className="text-sm text-muted-foreground">Commandes total</p></div>
-        </CardContent></Card>
-        <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-purple-500/10"><Package className="h-5 w-5 text-purple-500" /></div>
-          <div><p className="text-2xl font-bold">{loading ? '—' : totalStock}</p><p className="text-sm text-muted-foreground">Produits en stock</p></div>
-        </CardContent></Card>
+        <StatCard icon={Globe} tone="blue" value={PAYS_LIST.length} label="Pays configurés" />
+        <StatCard icon={Users} tone="emerald" value={loading ? '—' : totalUsers} label="Utilisateurs total" />
+        <StatCard icon={ShoppingCart} tone="amber" value={loading ? '—' : totalOrders} label="Commandes total" />
+        <StatCard icon={Package} tone="purple" value={loading ? '—' : totalStock} label="Produits en stock" />
       </div>
 
       {/* Countries Table */}

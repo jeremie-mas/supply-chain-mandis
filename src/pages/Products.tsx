@@ -6,6 +6,7 @@ import { backend } from '@/lib/backend';
 import { useViewSettings } from '@/hooks/useModuleAccess';
 import { logActivity } from '@/lib/activityLogger';
 import { Card, CardContent } from '@/components/ui/card';
+import { StatCard } from '@/components/StatCard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -357,22 +358,10 @@ const Products = () => {
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {v('kpi_total_produits') && <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-blue-500/10"><Package className="h-5 w-5 text-blue-500" /></div>
-          <div><p className="text-2xl font-bold">{totalProducts}</p><p className="text-sm text-muted-foreground">Produits</p></div>
-        </CardContent></Card>}
-        {v('kpi_actifs') && <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-emerald-500/10"><Tag className="h-5 w-5 text-emerald-500" /></div>
-          <div><p className="text-2xl font-bold">{activeProducts}</p><p className="text-sm text-muted-foreground">Actifs</p></div>
-        </CardContent></Card>}
-        {v('kpi_categories') && <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-purple-500/10"><Layers className="h-5 w-5 text-purple-500" /></div>
-          <div><p className="text-2xl font-bold">{totalCategories}</p><p className="text-sm text-muted-foreground">Catégories</p></div>
-        </CardContent></Card>}
-        {v('kpi_marge_moy') && <Card><CardContent className="p-4 flex items-center gap-4">
-          <div className="p-3 rounded-xl bg-amber-500/10"><DollarSign className="h-5 w-5 text-amber-500" /></div>
-          <div><p className="text-2xl font-bold">{avgMargin}%</p><p className="text-sm text-muted-foreground">Marge moy.</p></div>
-        </CardContent></Card>}
+        {v('kpi_total_produits') && <StatCard icon={Package} tone="blue" value={totalProducts} label="Produits" />}
+        {v('kpi_actifs') && <StatCard icon={Tag} tone="emerald" value={activeProducts} label="Actifs" />}
+        {v('kpi_categories') && <StatCard icon={Layers} tone="purple" value={totalCategories} label="Catégories" />}
+        {v('kpi_marge_moy') && <StatCard icon={DollarSign} tone="amber" value={<>{avgMargin}%</>} label="Marge moy." />}
       </div>
 
       <Card>
