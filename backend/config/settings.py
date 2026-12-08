@@ -240,6 +240,10 @@ CORS_ALLOWED_ORIGINS = [
     origin.strip() for origin in os.getenv('CORS_ALLOWED_ORIGINS', 'http://localhost:5173,http://localhost:8080').split(',') if origin.strip()
 ]
 CORS_ALLOW_CREDENTIALS = True
+# En-tête PostgREST « Prefer: return=representation » envoyé par les clients d'une autre origine
+# (app mobile en version web) ; le front web passe par le proxy Vite et n'en a pas besoin.
+from corsheaders.defaults import default_headers  # noqa: E402
+CORS_ALLOW_HEADERS = (*default_headers, 'prefer')
 
 # OpenAPI / Swagger Settings
 SPECTACULAR_SETTINGS = {
