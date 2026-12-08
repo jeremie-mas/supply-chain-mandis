@@ -4,13 +4,19 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'platform_info.dart';
+
 /// Adresse du backend Django.
-/// À fournir au lancement : `flutter run --dart-define=API_URL=https://api.mondomaine.com`.
-/// Par défaut : localhost (web, iOS) ou 10.0.2.2 (émulateur Android, qui voit la machine hôte ainsi).
+/// À fournir au lancement : `flutter run --dart-define=API_URL=https://mondomaine.com`.
+/// Par défaut :
+///  - version web : le domaine qui sert l'app (en production, Caddy sert l'app sur /m/ et l'API sur le même domaine) ;
+///  - émulateur Android : 10.0.2.2, l'adresse de la machine hôte vue depuis l'émulateur ;
+///  - sinon localhost.
 String get apiOrigin {
   const fromEnv = String.fromEnvironment('API_URL');
   if (fromEnv.isNotEmpty) return fromEnv.replaceAll(RegExp(r'/$'), '');
-  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) return 'http://10.0.2.2:8000';
+  if (kIsWeb && PlatformInfo.webOrigin != null) return PlatformInfo.webOrigin!;
+  if (defaultTargetPlatform == TargetPlatform.android) return 'http://10.0.2.2:8000';
   return 'http://localhost:8000';
 }
 

@@ -6,7 +6,7 @@ Choix du 2026-12-08 : un serveur Linux avec Docker Compose. Trois conteneurs :
 |---|---|
 | `db` | PostgreSQL 16 (volume `db-data`) |
 | `backend` | Django + gunicorn : API PostgREST, authentification, fichiers, temps réel, assistant IA. Au démarrage, applique les migrations et prépare les fichiers statiques de l'admin |
-| `web` | Caddy : sert le front (build Vite), transmet `/api`, `/rest`, `/storage`, `/realtime` et `/admin` à Django, et obtient le certificat HTTPS (Let's Encrypt) tout seul |
+| `web` | Caddy : sert le front (build Vite), transmet `/api`, `/rest`, `/storage`, `/realtime` et `/admin` à Django, et obtient le certificat HTTPS (Let's Encrypt) tout seul. Sert aussi l'app mobile Flutter en version web sur `/m/` |
 
 Les fichiers déposés (avatars, documents, photos) sont dans le volume `files` du serveur. Ils ne sont
 jamais servis directement : tout passe par `/storage/v1`, qui applique les règles d'accès.
@@ -83,6 +83,15 @@ Restauration :
 docker compose exec -T db pg_restore -U mandis -d mandis --clean --if-exists < backups/db_<date>.dump
 docker compose exec -T backend tar -xzf - -C /data < backups/files_<date>.tar.gz
 ```
+
+### Application mobile sur iPhone (`/m/`)
+
+L'image `web` construit aussi l'app Flutter du dossier `mobile/` en version web et la sert sur
+`https://<domaine>/m/`, avec la même API (même domaine, pas de CORS à régler). Sur iPhone : ouvrir cette
+adresse dans Safari, puis Partager → « Sur l'écran d'accueil ». L'app s'ouvre ensuite en plein écran
+comme une application. La page de connexion du site propose ce lien aux visiteurs sur iPhone.
+
+Le premier build de l'image télécharge l'image Flutter (environ 2 Go) : prévoir l'espace disque.
 
 ## 6. Mises à jour
 

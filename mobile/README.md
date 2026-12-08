@@ -28,8 +28,19 @@ flutter build ipa --release --dart-define=API_URL=https://api.mondomaine.com
 > En production, utilisez une adresse **HTTPS** : le HTTP en clair n'est autorisé que dans la version de
 > développement Android (`android/app/src/debug/AndroidManifest.xml`).
 
-Pour tester dans un navigateur : `flutter build web`, puis servir `build/web` depuis une origine autorisée
-par `CORS_ALLOWED_ORIGINS` du backend (par exemple `http://127.0.0.1:5173`).
+### Version web et iPhone
+
+En production, l'image Docker `web` construit la version web et la sert sur `https://<domaine>/m/` ; elle
+appelle alors l'API du même domaine. Sur iPhone, on l'ouvre dans Safari puis Partager → « Sur l'écran
+d'accueil » (l'app l'explique sur sa page de connexion). Voir `docs/deploiement.md`.
+
+Pour tester en local dans un navigateur, indiquez l'adresse du backend (sinon l'app appelle le domaine qui
+la sert) et servez `build/web` depuis une origine autorisée par `CORS_ALLOWED_ORIGINS` du backend :
+
+```bash
+flutter build web --dart-define=API_URL=http://127.0.0.1:8000
+python -m http.server 5173 --bind 127.0.0.1 --directory build/web
+```
 
 ## Ce que fait l'app
 

@@ -2,6 +2,10 @@ node_modules
 dist
 backend
 android
+mobile/build
+mobile/.dart_tool
+mobile/android/.gradle
+mobile/android/app/build
 .git
 .claude
 docs

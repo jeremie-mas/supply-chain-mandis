@@ -3,6 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
+import '../core/platform_info.dart';
 import '../core/theme.dart';
 import 'deliveries_screen.dart';
 import 'home_screen.dart';
@@ -67,6 +68,9 @@ class _ShellState extends State<Shell> {
         ),
         child: SafeArea(
           top: false,
+          // Flutter web ne reçoit pas la marge de sécurité d'iOS : sur iPhone, en app installée
+          // depuis Safari, on réserve la place de la barre d'accueil.
+          minimum: EdgeInsets.only(bottom: _iosHomeIndicator),
           child: SizedBox(
             height: 66,
             child: Row(
@@ -91,6 +95,8 @@ class _ShellState extends State<Shell> {
     );
   }
 }
+
+final double _iosHomeIndicator = PlatformInfo.isIosBrowser && PlatformInfo.isInstalledWebApp ? 22 : 0;
 
 class _NavItem extends StatelessWidget {
   const _NavItem({required this.tab, required this.selected, required this.onTap, this.badge = 0});

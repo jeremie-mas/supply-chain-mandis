@@ -8,9 +8,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   ArrowLeft, ArrowRight, Eye, EyeOff, Loader2, Lock, Mail, MailCheck, Moon, Sun,
-  Radio, Globe2, ShieldCheck,
+  Radio, Globe2, ShieldCheck, Smartphone,
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
+
+// iPhone ou iPad (les iPad récents se présentent comme un Mac tactile)
+const isIOS = typeof navigator !== 'undefined' &&
+  (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.userAgent.includes('Macintosh') && navigator.maxTouchPoints > 1));
 
 const Login = () => {
   const [email, setEmail] = useState('');
@@ -181,6 +185,24 @@ const Login = () => {
                   <p className="mt-8 text-center text-xs text-muted-foreground">
                     Pas encore de compte ? Votre accès est créé par votre administrateur.
                   </p>
+                )}
+
+                {!forgotMode && isIOS && (
+                  <a
+                    href="/m/"
+                    className="mt-6 flex items-center gap-3 rounded-2xl border bg-card p-4 text-left transition-colors hover:bg-accent"
+                  >
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                      <Smartphone className="h-5 w-5" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-semibold">Application iPhone</span>
+                      <span className="block text-xs text-muted-foreground">
+                        Ouvrez la version mobile, puis Partager → « Sur l'écran d'accueil ».
+                      </span>
+                    </span>
+                    <ArrowRight className="h-4 w-4 text-muted-foreground" />
+                  </a>
                 )}
               </>
             )}

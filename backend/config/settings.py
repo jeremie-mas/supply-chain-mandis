@@ -26,7 +26,7 @@ if not SECRET_KEY:
         raise RuntimeError('SECRET_KEY doit être défini dans backend/.env en production.')
     SECRET_KEY = 'django-insecure-dev-only-key'
 
-ALLOWED_HOSTS = os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1,0.0.0.0').split(',')
+ALLOWED_HOSTS = os.getenv('ALLOWED_HOSTS', 'localhost,127.0.0.1,0.0.0.0,10.0.2.2').split(',')
 
 
 # Application definition

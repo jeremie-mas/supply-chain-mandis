@@ -339,13 +339,16 @@ class _QuickActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (actions.isEmpty) return const SizedBox.shrink();
-    return GridView.count(
-      crossAxisCount: 2,
+    return GridView(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 12,
-      crossAxisSpacing: 12,
-      childAspectRatio: 1.32,
+      // Hauteur fixe : la carte garde la taille de son contenu, quelle que soit la largeur de l'écran
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        mainAxisSpacing: 12,
+        crossAxisSpacing: 12,
+        mainAxisExtent: 128,
+      ),
       children: [
         for (final a in actions)
           ActionCard(icon: a.icon, title: a.title, subtitle: a.subtitle, color: a.color, onTap: a.onTap, badge: a.badge),

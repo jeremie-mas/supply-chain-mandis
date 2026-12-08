@@ -3,6 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:provider/provider.dart';
 
 import '../core/app_state.dart';
+import '../core/platform_info.dart';
 import '../core/theme.dart';
 import '../widgets/brand_panel.dart';
 import '../widgets/common.dart';
@@ -183,6 +184,10 @@ class _LoginScreenState extends State<LoginScreen> {
                           ],
                         ),
                       ),
+                      if (PlatformInfo.isIosBrowser && !PlatformInfo.isInstalledWebApp) ...[
+                        const SizedBox(height: 12),
+                        const _InstallHint(),
+                      ],
                     ],
                   ),
                 ),
@@ -190,6 +195,44 @@ class _LoginScreenState extends State<LoginScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Sur iPhone, dans Safari : explique comment installer l'app sur l'écran d'accueil.
+class _InstallHint extends StatelessWidget {
+  const _InstallHint();
+
+  @override
+  Widget build(BuildContext context) {
+    final n = context.n;
+    final style = TextStyle(color: n.mutedForeground, fontSize: 12.5, height: 1.45);
+    return AppCard(
+      padding: const EdgeInsets.all(14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          IconBadge(LucideIcons.smartphone, size: 34),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text("Installer l'app sur votre iPhone",
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                const SizedBox(height: 4),
+                Text.rich(
+                  TextSpan(style: style, children: const [
+                    TextSpan(text: 'Dans Safari, touchez '),
+                    WidgetSpan(alignment: PlaceholderAlignment.middle, child: Icon(LucideIcons.share, size: 15)),
+                    TextSpan(text: " Partager, puis « Sur l'écran d'accueil »."),
+                  ]),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
