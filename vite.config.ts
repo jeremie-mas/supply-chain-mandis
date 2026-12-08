@@ -15,12 +15,16 @@ export default defineConfig(({ mode }) => ({
         target: process.env.VITE_DJANGO_PROXY_TARGET || 'http://127.0.0.1:8000',
         changeOrigin: true,
       },
-      // API au format PostgREST et fichiers du backend Django (client src/lib/backend.ts)
+      // API au format PostgREST, fichiers et temps réel du backend Django (client src/lib/backend.ts)
       '/rest': {
         target: process.env.VITE_DJANGO_PROXY_TARGET || 'http://127.0.0.1:8000',
         changeOrigin: true,
       },
       '/storage': {
+        target: process.env.VITE_DJANGO_PROXY_TARGET || 'http://127.0.0.1:8000',
+        changeOrigin: true,
+      },
+      '/realtime': {
         target: process.env.VITE_DJANGO_PROXY_TARGET || 'http://127.0.0.1:8000',
         changeOrigin: true,
       },

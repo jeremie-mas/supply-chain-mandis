@@ -22,7 +22,9 @@ Découlent de l'objectif « fonctionner comme Supabase » :
 
 Emails (réinitialisation de mot de passe, invitations) : **Brevo** (SMTP `smtp-relay.brevo.com`), décidé le 2026-12-07.
 
-Restent à trancher : **l'hébergement en production** de PostgreSQL et des fichiers (S3/MinIO ou disque), et le **mode de temps réel** (voir le bloc 4 : WebSocket avec Redis, ou rafraîchissement automatique sans serveur supplémentaire).
+Temps réel : **interrogation toutes les 3 secondes** d'un journal des changements tenu par Django (sans Redis ni serveur supplémentaire), décidé le 2026-12-08.
+
+Reste à trancher : **l'hébergement en production** de PostgreSQL et des fichiers (S3/MinIO ou disque).
 
 ## Données existantes : non reprises (décision du 2026-12-07)
 
@@ -54,14 +56,12 @@ Les 25 étapes d'origine (tableaux A, B, C ci-dessous, gardés comme référence
 | 1 | ✅ Fait (voir le détail sous le tableau) | A5 | — |
 | 2 | ✅ Fait (voir le détail sous le tableau) | B0, B1, B2, B3 | — |
 | 3 | ✅ Fait (voir le détail sous le tableau) | A6, B8 | — |
-| 4 | Temps réel, notifications et activité, tableau de bord, rapports, recherche, assistant IA, backend et écrans | A7, A8, B9, B10 | 3–4 j |
+| 4 | ✅ Fait (voir le détail sous le tableau) | A7, A8, B9, B10 | — |
 | 5 | Front : stock, décodeurs, vouchers, commandes, paiements, livraisons, abonnements, boutiques. Grâce à l'API compatible du bloc 2, surtout de la vérification écran par écran et rôle par rôle | B4, B5, B6, B7 | 2–3 j |
 | 6 | Passage final des comparaisons de parité, puis retrait de Supabase du code et du dépôt (`grep -r supabase src` = 0, dossier `supabase/` supprimé, outils de comparaison retirés) | B11, A9 | 0,5 j |
 | 7 | Mise en production : configuration, déploiement, recette de tous les écrans avec chaque rôle, création des comptes (sans reprise des données Supabase) | C2, C3, C4 | 2–3 j |
 
-**Total restant : environ 9 à 11 jours** (estimations « humaines » d'origine ; le rythme réel est plus rapide).
-
-Bloc 4, choix à faire en y arrivant : le temps réel par WebSocket (Django Channels + Redis, comme Supabase) ou un rafraîchissement automatique des écrans toutes les quelques secondes (plus simple à héberger, sans Redis).
+**Total restant : environ 5 à 7 jours** (estimations « humaines » d'origine ; le rythme réel est plus rapide).
 
 ---
 
@@ -83,6 +83,33 @@ Bloc 4, choix à faire en y arrivant : le temps réel par WebSocket (Django Chan
 | A9 | Tests de parité | Tests par rôle et par circuit, calqués sur le comportement Supabase (qui voit quoi, qui peut faire quoi, quels effets). | 4–5 j |
 
 
+
+### Détail du bloc 4 (terminé le 2026-12-08)
+
+- **Temps réel par interrogation** (`backend/apps/realtime/`, choix du 2026-12-08) : chaque INSERT, UPDATE ou
+  DELETE d'une table exposée par l'API est ajouté au journal `realtime_changes` après le commit (une
+  transaction annulée ne publie rien). Les notifications et les mouvements de stock créés en masse sont
+  publiés explicitement. `GET /realtime/v1/changes?since=…&tables=…` ne renvoie que les lignes que
+  l'utilisateur peut lire (DELETE : la clé seule, comme Supabase). Le journal est purgé au bout de 15 min.
+- **Client du front** : `channel(...).on('postgres_changes', …).subscribe()` et `removeChannel` ont la même
+  interface que Supabase, avec les filtres `colonne=eq.valeur`. Un seul minuteur sert tous les écrans : une
+  requête toutes les 3 s, en pause quand l'onglet est masqué, avec rattrapage au retour. Aucune page
+  modifiée. `broadcast` est accepté mais jamais reçu. C'était déjà le cas avec Supabase, puisque l'émetteur et
+  les abonnés n'utilisaient pas le même nom de canal ; les paramètres se synchronisent par `postgres_changes`.
+- **Limite connue** : la visibilité d'une ligne est vérifiée au moment de la lecture. Une ligne créée puis
+  supprimée entre deux tours n'émet donc que sa suppression.
+- **Assistant IA** (`backend/apps/assistant/`, `POST /api/v1/assistant/`) : portage de la fonction
+  `scm-assistant`, avec les mêmes outils (commandes, stock bas, meilleures ventes, KPIs, paiements en
+  attente), les mêmes rôles autorisés, le même périmètre pays, Gemini `gemini-2.0-flash`, 5 tours d'outils
+  au maximum et un nouvel essai en cas de surcharge. La clé `GEMINI_API_KEY` se met dans `backend/.env`.
+  Elle est envoyée dans un en-tête et non plus dans l'URL.
+- **Tableau de bord, rapports, recherche, historique** : ils passaient déjà par l'API du bloc 2 et ont été
+  vérifiés à l'écran sans requête en erreur.
+- **Vérifié dans le navigateur** : une commande et des notifications créées côté serveur apparaissent sans
+  rechargement (liste des commandes, badges du menu). L'assistant affiche un message clair tant que la clé
+  n'est pas configurée.
+- **Tests** : 76 tests Django (dont 6 pour le temps réel et 7 pour l'assistant). Les parités RLS et métier
+  ne montrent aucun écart.
 
 ### Détail du bloc 3 (terminé le 2026-12-07)
 
@@ -250,7 +277,7 @@ Aujourd'hui : 35 fichiers, 118 `supabase.from`, 12 `auth`, 12 `storage`, 6 `chan
 
 ## Total
 
-Estimation d'origine : 44 à 50 jours. Après les étapes A0 à A4, le regroupement en blocs et l'abandon de la reprise des données : **environ 9 à 11 jours restants** (après le bloc 3).
+Estimation d'origine : 44 à 50 jours. Après les étapes A0 à A4, le regroupement en blocs et l'abandon de la reprise des données : **environ 5 à 7 jours restants** (après le bloc 4).
 
 ## Points d'attention
 

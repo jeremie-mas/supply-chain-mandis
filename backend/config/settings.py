@@ -53,6 +53,8 @@ INSTALLED_APPS = [
     'apps.subscriptions',
     'apps.documents',
     'apps.activity',
+    'apps.realtime',
+    'apps.assistant',
 ]
 
 try:
@@ -242,3 +244,7 @@ SPECTACULAR_SETTINGS = {
     'VERSION': '1.0.0',
     'SERVE_INCLUDE_SCHEMA': False,
 }
+
+# Assistant IA (Gemini), remplace la fonction Supabase scm-assistant
+GEMINI_API_KEY = os.getenv('GEMINI_API_KEY', '')
+GEMINI_MODEL = os.getenv('GEMINI_MODEL', 'gemini-2.0-flash')

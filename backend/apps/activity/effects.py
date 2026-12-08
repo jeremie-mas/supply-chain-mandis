@@ -131,10 +131,13 @@ def notify(users, title, message, type_, link):
 
     if _suspended.get() or message is None or title is None:
         return  # NOT NULL : en SQL l'insertion échouerait ; jamais atteint avec les colonnes obligatoires
-    Notification.objects.bulk_create([
+    from apps.realtime.changes import publish
+
+    created = Notification.objects.bulk_create([
         Notification(user_id=pk, title=title, message=message, type=type_, link=link)
         for pk in users.values_list('pk', flat=True)
     ])
+    publish(created, 'INSERT')  # bulk_create ne déclenche pas les signaux
 
 
 def notify_one(user_id, title, message, type_, link):

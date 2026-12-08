@@ -5,6 +5,7 @@
  *   backend.auth.signInWithPassword / signOut / getSession / onAuthStateChange / updateUser…
  *   backend.functions.invoke('admin-create-user', { body })                  → /api/v1/auth/admin/…
  *   backend.storage.from('documents').upload / remove / createSignedUrl…     → /storage/v1
+ *   backend.channel('x').on('postgres_changes', {table: 'orders'}, cb)       → /realtime/v1 (toutes les 3 s)
  *
  * Les requêtes de données sont construites par @supabase/postgrest-js (le moteur de
  * `supabase.from`), et Django répond au même format (apps/common/postgrest.py) : les pages
@@ -219,6 +220,7 @@ const FUNCTIONS: Record<string, string> = {
   'admin-create-user': `${AUTH_URL}/admin/create-user/`,
   'admin-invite-user': `${AUTH_URL}/admin/invite-user/`,
   'admin-update-user': `${AUTH_URL}/admin/update-user/`,
+  'scm-assistant': `${API_ORIGIN}/api/v1/assistant/`,
 };
 
 const functions = {
@@ -283,24 +285,190 @@ const storage = {
   },
 };
 
-// ------------------------------------------------------------------ temps réel (bloc 4)
+// ------------------------------------------------------------------ temps réel
+//
+// Même interface que Supabase Realtime (`channel(...).on('postgres_changes', …).subscribe()`),
+// mais par interrogation : un seul minuteur pour tous les canaux lit toutes les 3 s les
+// changements publiés par Django (GET /realtime/v1/changes), déjà filtrés par les règles
+// d'accès. Onglet masqué : pas d'interrogation, rattrapage au retour (curseur conservé).
+// `broadcast` : accepté mais jamais reçu. Dans l'application, l'émetteur et les abonnés
+// n'utilisaient pas le même nom de canal, donc Supabase ne le délivrait pas non plus ;
+// les changements de paramètres arrivent par `postgres_changes`.
 
-interface RealtimeChannel {
-  on: (...args: unknown[]) => RealtimeChannel;
-  subscribe: (...args: unknown[]) => RealtimeChannel;
-  send: (...args: unknown[]) => Promise<'ok'>;
-  unsubscribe: () => Promise<'ok'>;
+const REALTIME_URL = `${API_ORIGIN}/realtime/v1/changes`;
+const POLL_MS = 3000;
+
+type ChangeType = 'INSERT' | 'UPDATE' | 'DELETE';
+
+export interface RealtimePostgresChangesPayload<T = Record<string, any>> {
+  schema: string;
+  table: string;
+  commit_timestamp: string;
+  eventType: ChangeType;
+  new: T;
+  old: Partial<T>;
+  errors: null;
 }
 
-function channel(_name: string): RealtimeChannel {
-  // Temps réel : bloc 4. En attendant, les écrans se mettent à jour au rechargement.
-  const ch: RealtimeChannel = {
-    on: () => ch,
-    subscribe: () => ch,
-    send: async () => 'ok',
-    unsubscribe: async () => 'ok',
-  };
-  return ch;
+interface ChangesFilter {
+  event: '*' | ChangeType;
+  schema?: string;
+  table?: string;
+  filter?: string;
+}
+
+interface Binding {
+  filter: ChangesFilter;
+  callback: (payload: RealtimePostgresChangesPayload) => void;
+}
+
+/** Filtre Supabase `colonne=op.valeur` (eq, neq, lt, lte, gt, gte, in). */
+function matchesFilter(row: Record<string, unknown>, filter?: string): boolean {
+  if (!filter) return true;
+  const match = /^([^=]+)=(eq|neq|lt|lte|gt|gte|in)\.(.*)$/.exec(filter);
+  if (!match) return true;
+  const [, column, op, raw] = match;
+  const value = row[column];
+  const text = value === null || value === undefined ? 'null' : String(value);
+  switch (op) {
+    case 'eq': return text === raw;
+    case 'neq': return text !== raw;
+    case 'in': return raw.replace(/^\(|\)$/g, '').split(',').map(v => v.trim().replace(/^"|"$/g, '')).includes(text);
+    default: {
+      const a = Number(value), b = Number(raw);
+      const [x, y] = Number.isNaN(a) || Number.isNaN(b) ? [text, raw] : [a, b];
+      return op === 'lt' ? x < y : op === 'lte' ? x <= y : op === 'gt' ? x > y : x >= y;
+    }
+  }
+}
+
+export class RealtimeChannel {
+  private bindings: Binding[] = [];
+  private joined = false;
+
+  constructor(public topic: string) {}
+
+  on(type: string, filter: Record<string, unknown>, callback: (payload: any) => void): RealtimeChannel {
+    if (type === 'postgres_changes') this.bindings.push({ filter: filter as unknown as ChangesFilter, callback });
+    return this;
+  }
+
+  subscribe(callback?: (status: 'SUBSCRIBED' | 'CLOSED' | 'CHANNEL_ERROR' | 'TIMED_OUT', err?: Error) => void): RealtimeChannel {
+    if (!this.joined) {
+      this.joined = true;
+      poller.add(this);
+    }
+    callback?.('SUBSCRIBED');
+    return this;
+  }
+
+  async send(_message: unknown): Promise<'ok' | 'timed out' | 'error'> {
+    return 'ok';
+  }
+
+  async unsubscribe(): Promise<'ok'> {
+    this.joined = false;
+    poller.remove(this);
+    return 'ok';
+  }
+
+  tables(): string[] {
+    return this.bindings.map(b => b.filter.table).filter((t): t is string => !!t);
+  }
+
+  dispatch(payload: RealtimePostgresChangesPayload) {
+    for (const { filter, callback } of this.bindings) {
+      if (filter.table && filter.table !== payload.table) continue;
+      if (filter.event !== '*' && filter.event !== payload.eventType) continue;
+      const row = payload.eventType === 'DELETE' ? payload.old : payload.new;
+      if (!matchesFilter(row as Record<string, unknown>, filter.filter)) continue;
+      try {
+        callback(payload);
+      } catch (err) {
+        console.error('[realtime]', err);
+      }
+    }
+  }
+}
+
+const poller = {
+  channels: new Set<RealtimeChannel>(),
+  cursor: null as number | null,
+  userId: null as string | null,
+  timer: null as ReturnType<typeof setTimeout> | null,
+  running: false,
+
+  add(ch: RealtimeChannel) {
+    this.channels.add(ch);
+    if (!this.timer && !this.running) this.schedule(0);
+  },
+
+  remove(ch: RealtimeChannel) {
+    this.channels.delete(ch);
+    if (!this.channels.size && this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+  },
+
+  schedule(delay: number) {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => { this.timer = null; void this.tick(); }, delay);
+  },
+
+  async tick() {
+    if (!this.channels.size) return;
+    const tables = [...new Set([...this.channels].flatMap(ch => ch.tables()))];
+    if (!session || !tables.length || document.hidden) {
+      this.schedule(POLL_MS);
+      return;
+    }
+    if (this.userId !== session.user.id) {
+      this.userId = session.user.id;
+      this.cursor = null; // nouvel utilisateur : on repart de maintenant
+    }
+    this.running = true;
+    let more = false;
+    try {
+      const params = new URLSearchParams({ tables: tables.join(',') });
+      if (this.cursor !== null) params.set('since', String(this.cursor));
+      const res = await authFetch(`${REALTIME_URL}?${params}`);
+      if (res.ok) {
+        const body = await res.json();
+        const fresh = this.cursor !== null;
+        this.cursor = body.cursor;
+        more = body.more;
+        if (fresh) {
+          for (const ev of body.events) {
+            const payload: RealtimePostgresChangesPayload = {
+              schema: 'public', table: ev.table, commit_timestamp: ev.commit_timestamp,
+              eventType: ev.eventType, new: ev.new, old: ev.old, errors: null,
+            };
+            for (const ch of [...this.channels]) ch.dispatch(payload);
+          }
+        }
+      }
+    } catch {
+      // réseau indisponible : nouvel essai au prochain tour
+    } finally {
+      this.running = false;
+    }
+    if (this.channels.size) this.schedule(more ? 0 : POLL_MS);
+  },
+};
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && poller.channels.size && !poller.running) poller.schedule(0);
+  });
+}
+
+function channel(name: string): RealtimeChannel {
+  return new RealtimeChannel(name);
+}
+
+async function removeChannel(ch: RealtimeChannel): Promise<'ok'> {
+  return ch.unsubscribe();
 }
 
 // ------------------------------------------------------------------ client
@@ -316,5 +484,6 @@ export const backend = {
   functions,
   storage,
   channel,
-  removeChannel: async (_channel: RealtimeChannel) => 'ok' as const,
+  removeChannel,
+  removeAllChannels: async () => { await Promise.all([...poller.channels].map(ch => ch.unsubscribe())); return ['ok' as const]; },
 };

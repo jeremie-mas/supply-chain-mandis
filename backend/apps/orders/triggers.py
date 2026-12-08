@@ -61,9 +61,10 @@ def _items_with_product(order):
 def stock_out(order, reason_prefix):
     """on_order_validated / on_order_expedited : un mouvement par ligne, stock décrémenté (≥ 0)."""
     from apps.inventory.models import Stock, StockMovement
+    from apps.realtime.changes import publish
 
     items = list(_items_with_product(order))
-    StockMovement.objects.bulk_create([
+    movements = StockMovement.objects.bulk_create([
         StockMovement(
             product_id=item.product_id, type='sortie', quantite=item.quantity,
             unite=item.product.unite or 'unité', raison=reason_prefix + order.order_number,
@@ -71,6 +72,7 @@ def stock_out(order, reason_prefix):
         )
         for item in items
     ])
+    publish(movements, 'INSERT')  # bulk_create ne déclenche pas les signaux
     # Somme par produit. (En SQL, UPDATE … FROM avec deux lignes du même produit n'en retient
     # qu'une, au hasard : on décrémente le total, cohérent avec les mouvements créés.)
     per_product = {}
