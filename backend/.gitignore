@@ -10,6 +10,7 @@ __pycache__/
 # Bases et fichiers générés localement
 db.sqlite3
 media/
+storage_files/
 staticfiles/
 
 # Cluster PostgreSQL local de développement

@@ -175,6 +175,16 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 MEDIA_URL = 'media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
+# Fichiers des buckets (avatars, documents, subscriptions) : jamais servis directement,
+# seulement via /storage/v1 qui applique les règles d'accès (apps/documents/storage.py).
+# En production, remplacer ce backend par django-storages (S3/MinIO) si besoin.
+FILES_ROOT = Path(os.getenv('FILES_ROOT', BASE_DIR / 'storage_files'))
+STORAGES = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'},
+    'files': {'BACKEND': 'django.core.files.storage.FileSystemStorage', 'OPTIONS': {'location': FILES_ROOT}},
+}
+
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 

@@ -4,6 +4,7 @@ from django.conf import settings
 from django.conf.urls.static import static
 
 from apps.common.postgrest import PostgrestView, RpcView
+from apps.documents import storage
 
 
 urlpatterns = [
@@ -21,6 +22,12 @@ urlpatterns = [
     # API au format PostgREST, pour le client du front (@supabase/postgrest-js)
     path('rest/v1/rpc/<str:function>', RpcView.as_view()),
     path('rest/v1/<str:table_name>', PostgrestView.as_view()),
+
+    # Fichiers, mêmes chemins que Supabase Storage
+    path('storage/v1/object/sign/<str:bucket>/<path:key>', storage.SignView.as_view()),
+    path('storage/v1/object/public/<str:bucket>/<path:key>', storage.PublicView.as_view()),
+    path('storage/v1/object/<str:bucket>/<path:key>', storage.ObjectView.as_view()),
+    path('storage/v1/object/<str:bucket>', storage.RemoveView.as_view()),
 ]
 
 try:

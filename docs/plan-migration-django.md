@@ -22,7 +22,7 @@ Découlent de l'objectif « fonctionner comme Supabase » :
 
 Emails (réinitialisation de mot de passe, invitations) : **Brevo** (SMTP `smtp-relay.brevo.com`), décidé le 2026-12-07.
 
-Restent à trancher : **l'hébergement en production** de PostgreSQL et des fichiers (S3/MinIO ou disque), et le **mode de temps réel** (voir le bloc 3 : WebSocket avec Redis, ou rafraîchissement automatique sans serveur supplémentaire).
+Restent à trancher : **l'hébergement en production** de PostgreSQL et des fichiers (S3/MinIO ou disque), et le **mode de temps réel** (voir le bloc 4 : WebSocket avec Redis, ou rafraîchissement automatique sans serveur supplémentaire).
 
 ## Données existantes : non reprises (décision du 2026-12-07)
 
@@ -53,13 +53,13 @@ Les 25 étapes d'origine (tableaux A, B, C ci-dessous, gardés comme référence
 |---|---|---|---|
 | 1 | ✅ Fait (voir le détail sous le tableau) | A5 | — |
 | 2 | ✅ Fait (voir le détail sous le tableau) | B0, B1, B2, B3 | — |
-| 3 | Fichiers : documents, avatars, photos de livraison et d'abonnement (upload, téléchargement authentifié, liens temporaires), backend et écrans | A6, B8 | 2,5 j |
+| 3 | ✅ Fait (voir le détail sous le tableau) | A6, B8 | — |
 | 4 | Temps réel, notifications et activité, tableau de bord, rapports, recherche, assistant IA, backend et écrans | A7, A8, B9, B10 | 3–4 j |
 | 5 | Front : stock, décodeurs, vouchers, commandes, paiements, livraisons, abonnements, boutiques. Grâce à l'API compatible du bloc 2, surtout de la vérification écran par écran et rôle par rôle | B4, B5, B6, B7 | 2–3 j |
 | 6 | Passage final des comparaisons de parité, puis retrait de Supabase du code et du dépôt (`grep -r supabase src` = 0, dossier `supabase/` supprimé, outils de comparaison retirés) | B11, A9 | 0,5 j |
 | 7 | Mise en production : configuration, déploiement, recette de tous les écrans avec chaque rôle, création des comptes (sans reprise des données Supabase) | C2, C3, C4 | 2–3 j |
 
-**Total restant : environ 11 à 13 jours** (estimations « humaines » d'origine ; le rythme réel est plus rapide).
+**Total restant : environ 9 à 11 jours** (estimations « humaines » d'origine ; le rythme réel est plus rapide).
 
 Bloc 4, choix à faire en y arrivant : le temps réel par WebSocket (Django Channels + Redis, comme Supabase) ou un rafraîchissement automatique des écrans toutes les quelques secondes (plus simple à héberger, sans Redis).
 
@@ -83,6 +83,25 @@ Bloc 4, choix à faire en y arrivant : le temps réel par WebSocket (Django Chan
 | A9 | Tests de parité | Tests par rôle et par circuit, calqués sur le comportement Supabase (qui voit quoi, qui peut faire quoi, quels effets). | 4–5 j |
 
 
+
+### Détail du bloc 3 (terminé le 2026-12-07)
+
+- **Stockage compatible Supabase Storage** (`backend/apps/documents/storage.py`, `/storage/v1/object/...`) :
+  upload (multipart, en-tête `x-upsert`, 409 si le fichier existe, 50 Mo max), suppression groupée
+  (`prefixes`), liens temporaires signés (`django.core.signing`, sans connexion pour les ouvrir) et URL
+  publiques. Les règles d'accès reprennent les politiques Storage de Supabase :
+  `avatars` public en lecture, écriture limitée au dossier de l'utilisateur ; `documents` lisible et
+  déposable par tout utilisateur connecté, supprimable par manager_general et directeur_operations, pas de
+  remplacement ; `subscriptions` lisible par tout utilisateur connecté, déposable par les rôles terrain, de
+  vente, manager_general et administrateur.
+- **Fichiers** dans le stockage Django `files` (`FILES_ROOT`, par défaut `backend/storage_files/`, ignoré par
+  git, jamais servi directement). En production, ce stockage peut être remplacé par S3/MinIO
+  (`django-storages`) sans toucher au code.
+- **Client du front** : `storage.from(bucket)` (`upload`, `remove`, `createSignedUrl`, `getPublicUrl`) ajouté à
+  `src/lib/backend.ts`, proxy `/storage` dans Vite. Aucune page modifiée.
+- **Vérifié dans le navigateur** : dépôt, téléchargement par lien signé et suppression d'un document
+  (fichier effacé du disque), photo de profil (URL publique servie en image/png).
+- Tests : 63 tests Django (dont 5 pour le stockage), parités RLS et métier sans écart.
 
 ### Détail du bloc 2 (terminé le 2026-12-07)
 
@@ -231,7 +250,7 @@ Aujourd'hui : 35 fichiers, 118 `supabase.from`, 12 `auth`, 12 `storage`, 6 `chan
 
 ## Total
 
-Estimation d'origine : 44 à 50 jours. Après les étapes A0 à A4, le regroupement en blocs et l'abandon de la reprise des données : **environ 11 à 13 jours restants**.
+Estimation d'origine : 44 à 50 jours. Après les étapes A0 à A4, le regroupement en blocs et l'abandon de la reprise des données : **environ 9 à 11 jours restants** (après le bloc 3).
 
 ## Points d'attention
 

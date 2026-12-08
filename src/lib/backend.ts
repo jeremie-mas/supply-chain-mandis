@@ -4,6 +4,7 @@
  *   backend.rpc('update_order_with_items', {...})                           → /rest/v1/rpc
  *   backend.auth.signInWithPassword / signOut / getSession / onAuthStateChange / updateUser…
  *   backend.functions.invoke('admin-create-user', { body })                  → /api/v1/auth/admin/…
+ *   backend.storage.from('documents').upload / remove / createSignedUrl…     → /storage/v1
  *
  * Les requêtes de données sont construites par @supabase/postgrest-js (le moteur de
  * `supabase.from`), et Django répond au même format (apps/common/postgrest.py) : les pages
@@ -232,20 +233,57 @@ const functions = {
   },
 };
 
-// ------------------------------------------------------------------ fichiers et temps réel (blocs 3 et 4)
+// ------------------------------------------------------------------ fichiers (interface de supabase.storage)
 
-const notYet = (what: string) => ({ message: `${what} : pas encore disponible avec le serveur Django.` });
+const STORAGE_URL = `${API_ORIGIN}/storage/v1`;
+
+function objectPath(path: string) {
+  return path.replace(/^\/+/, '').split('/').map(encodeURIComponent).join('/');
+}
+
+async function storageResult<T>(res: Response, pick: (body: any) => T) {
+  const body = await readJson(res);
+  if (!res.ok) return { data: null, error: { message: errorMessage(body, `Erreur ${res.status}`), statusCode: String(res.status) } };
+  return { data: pick(body), error: null };
+}
 
 const storage = {
-  from(_bucket: string) {
+  from(bucket: string) {
     return {
-      upload: async (..._args: unknown[]) => ({ data: null, error: notYet('Envoi de fichiers') }),
-      remove: async (..._args: unknown[]) => ({ data: null, error: notYet('Suppression de fichiers') }),
-      createSignedUrl: async (..._args: unknown[]) => ({ data: null, error: notYet('Téléchargement de fichiers') }),
-      getPublicUrl: (_path: string) => ({ data: { publicUrl: '' } }),
+      async upload(path: string, file: Blob | File, options: { upsert?: boolean; contentType?: string; cacheControl?: string } = {}) {
+        const form = new FormData();
+        form.append('file', file, (file as File).name ?? path.split('/').pop() ?? 'fichier');
+        const res = await authFetch(`${STORAGE_URL}/object/${bucket}/${objectPath(path)}`, {
+          method: 'POST',
+          body: form,
+          headers: options.upsert ? { 'x-upsert': 'true' } : {},
+        });
+        return storageResult(res, (body) => ({ path: body?.path ?? path, fullPath: body?.Key ?? `${bucket}/${path}` }));
+      },
+      async remove(paths: string[]) {
+        const res = await authFetch(`${STORAGE_URL}/object/${bucket}`, {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prefixes: paths }),
+        });
+        return storageResult(res, (body) => body as { name: string; bucket_id: string }[]);
+      },
+      async createSignedUrl(path: string, expiresIn: number) {
+        const res = await authFetch(`${STORAGE_URL}/object/sign/${bucket}/${objectPath(path)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ expiresIn }),
+        });
+        return storageResult(res, (body) => ({ signedUrl: `${STORAGE_URL}${body.signedURL}` }));
+      },
+      getPublicUrl(path: string) {
+        return { data: { publicUrl: `${STORAGE_URL}/object/public/${bucket}/${objectPath(path)}` } };
+      },
     };
   },
 };
+
+// ------------------------------------------------------------------ temps réel (bloc 4)
 
 interface RealtimeChannel {
   on: (...args: unknown[]) => RealtimeChannel;
