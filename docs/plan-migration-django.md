@@ -57,11 +57,11 @@ Les 25 étapes d'origine (tableaux A, B, C ci-dessous, gardés comme référence
 | 2 | ✅ Fait (voir le détail sous le tableau) | B0, B1, B2, B3 | — |
 | 3 | ✅ Fait (voir le détail sous le tableau) | A6, B8 | — |
 | 4 | ✅ Fait (voir le détail sous le tableau) | A7, A8, B9, B10 | — |
-| 5 | Front : stock, décodeurs, vouchers, commandes, paiements, livraisons, abonnements, boutiques. Grâce à l'API compatible du bloc 2, surtout de la vérification écran par écran et rôle par rôle | B4, B5, B6, B7 | 2–3 j |
+| 5 | ✅ Fait (voir le détail sous le tableau) | B4, B5, B6, B7 | — |
 | 6 | Passage final des comparaisons de parité, puis retrait de Supabase du code et du dépôt (`grep -r supabase src` = 0, dossier `supabase/` supprimé, outils de comparaison retirés) | B11, A9 | 0,5 j |
 | 7 | Mise en production : configuration, déploiement, recette de tous les écrans avec chaque rôle, création des comptes (sans reprise des données Supabase) | C2, C3, C4 | 2–3 j |
 
-**Total restant : environ 5 à 7 jours** (estimations « humaines » d'origine ; le rythme réel est plus rapide).
+**Total restant : environ 3 à 4 jours** (estimations « humaines » d'origine ; le rythme réel est plus rapide).
 
 ---
 
@@ -83,6 +83,36 @@ Les 25 étapes d'origine (tableaux A, B, C ci-dessous, gardés comme référence
 | A9 | Tests de parité | Tests par rôle et par circuit, calqués sur le comportement Supabase (qui voit quoi, qui peut faire quoi, quels effets). | 4–5 j |
 
 
+
+### Détail du bloc 5 (terminé le 2026-12-08)
+
+Les écrans métier passaient déjà par l'API compatible du bloc 2. Le bloc a consisté à vérifier, et aucune
+correction n'a été nécessaire.
+
+- **Lectures** : `manage.py check_front_queries` (nouvelle commande, réutilisable) extrait les 58 requêtes
+  `from(…).select(…)` distinctes du front et les exécute sur Django. Aucune erreur (colonnes, ressources
+  imbriquées, tables).
+- **Écrans, rôle par rôle** : un compte de test local par rôle (15 rôles). Pour chacun, chaque entrée du menu
+  a été ouverte : aucune requête en erreur, aucune erreur JavaScript, aucune redirection inattendue. Les
+  menus correspondent au rôle (13 entrées pour la direction, 6 pour la boutique, 2 pour le client direct…).
+- **Circuits de bout en bout**, avec le client du front et les charges utiles exactes des pages, chaque
+  étape par le rôle concerné :
+  - produit, stock et entrée de stock ;
+  - commande et lignes (boutique) ;
+  - validation DO puis validation ventes ;
+  - paiement mobile money (boutique), puis validation comptable, avec passage automatique en préparation ;
+  - expédition avec transporteur (logistique) ;
+  - photo et confirmation de livraison (boutique) ;
+  - voucher et import de vouchers ;
+  - abonnement avec photo (commercial terrain), puis validation DO et validation ventes ;
+  - import de décodeurs, accès produits d'un client, zone commerciale, contrôle de commande client ;
+  - notifications marquées comme lues, import de produits.
+
+  Tout est accepté, sauf deux comportements hérités de Supabase et déjà listés dans les points
+  d'attention : la boutique ne peut pas écrire les mouvements de stock à la livraison, et le commercial
+  terrain ne peut pas changer le statut d'un voucher. Les pages ignoraient déjà ces refus.
+- Les données créées pour ces essais ont été supprimées. Les comptes de test `test-<rôle>@mandis.dev`
+  restent dans la base locale pour les prochains contrôles.
 
 ### Détail du bloc 4 (terminé le 2026-12-08)
 
@@ -277,7 +307,7 @@ Aujourd'hui : 35 fichiers, 118 `supabase.from`, 12 `auth`, 12 `storage`, 6 `chan
 
 ## Total
 
-Estimation d'origine : 44 à 50 jours. Après les étapes A0 à A4, le regroupement en blocs et l'abandon de la reprise des données : **environ 5 à 7 jours restants** (après le bloc 4).
+Estimation d'origine : 44 à 50 jours. Après les étapes A0 à A4, le regroupement en blocs et l'abandon de la reprise des données : **environ 3 à 4 jours restants** (après le bloc 5).
 
 ## Points d'attention
 
