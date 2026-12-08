@@ -1,19 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
-import { ROLES_CONFIG } from '@/types/auth';
 import { isFieldPartnerRole } from '@/lib/roles';
-import { getStockAlert } from '@/lib/stockAlerts';
+import { getStockAlert, StockAlertInfo } from '@/lib/stockAlerts';
 import { backend } from '@/lib/backend';
 import { useViewSettings } from '@/hooks/useModuleAccess';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { 
-  ShoppingCart, Package, Truck, Users, TrendingUp, DollarSign,
-  AlertTriangle, CheckCircle, Clock, BarChart3
+import { Button } from '@/components/ui/button';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import {
+  DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem,
+  DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+  ShoppingCart, Package, Truck, DollarSign, AlertTriangle, Clock, BarChart3,
+  ArrowUpRight, ArrowDownRight, ChevronsUpDown, SlidersHorizontal, MoreVertical, PencilLine, ArrowRight,
 } from 'lucide-react';
 import {
-  AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell,
-  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, LineChart, Line,
+  BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+  LineChart, Line,
 } from 'recharts';
 import { format, subMonths, subDays, startOfMonth } from 'date-fns';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -21,36 +27,89 @@ import { fr } from 'date-fns/locale';
 import AnomalyRecommendations from '@/components/AnomalyRecommendations';
 import { PAYS_LIST } from '@/types/auth';
 
-const formatCFA = (amount: number) => `${amount.toLocaleString()} F CFA`;
+// Espace normale comme séparateur de milliers (l'espace fine de fr-FR n'existe pas dans la police)
+const formatNumber = (n: number) => (n || 0).toLocaleString('fr-FR').replace(/[  ]/g, ' ');
+const formatCFA = (amount: number) => `${formatNumber(amount)} F CFA`;
+const formatShort = (val: number) =>
+  val >= 1_000_000 ? `${(val / 1_000_000).toFixed(1)}M` : val >= 1_000 ? `${Math.round(val / 1_000)}k` : `${val}`;
 
 const COLORS = [
-  'hsl(215, 70%, 55%)', 'hsl(150, 60%, 45%)', 'hsl(35, 90%, 55%)',
-  'hsl(280, 60%, 55%)', 'hsl(0, 70%, 55%)', 'hsl(180, 50%, 45%)',
+  'hsl(var(--primary))', 'hsl(152, 60%, 42%)', 'hsl(38, 92%, 52%)',
+  'hsl(262, 60%, 60%)', 'hsl(0, 72%, 58%)', 'hsl(190, 60%, 45%)',
 ];
+const GREEN = 'hsl(152, 60%, 42%)';
+const RED = 'hsl(0, 78%, 60%)';
 
-const getGreeting = () => {
-  const h = new Date().getHours();
-  if (h < 12) return 'Bonjour';
-  if (h < 18) return 'Bon après-midi';
-  return 'Bonsoir';
+const TOOLTIP_STYLE = {
+  backgroundColor: 'hsl(var(--card))',
+  border: '1px solid hsl(var(--border))',
+  borderRadius: '12px',
+  boxShadow: '0 8px 24px rgba(16,24,40,0.08)',
+  fontSize: 12,
+};
+
+const ACTIVE_STATUSES = ['en_attente', 'validee_do', 'validee_ventes', 'en_preparation', 'en_livraison'];
+
+type StockRow = {
+  id: string; name: string; reference: string; category: string; entrepot: string;
+  pays_id: string; quantite: number; alert: StockAlertInfo;
+};
+type StockState = 'in' | 'low' | 'out';
+const stockState = (r: StockRow): StockState => (r.quantite <= 0 ? 'out' : r.alert.isAlert ? 'low' : 'in');
+const STATE_BADGE: Record<StockState, { label: string; variant: 'success' | 'warning' | 'danger' }> = {
+  in: { label: 'En stock', variant: 'success' },
+  low: { label: 'Stock bas', variant: 'warning' },
+  out: { label: 'Rupture', variant: 'danger' },
+};
+const STATE_ORDER: Record<StockState, number> = { out: 0, low: 1, in: 2 };
+type SortKey = 'name' | 'reference' | 'category' | 'entrepot' | 'quantite' | 'state';
+
+type StatCard = {
+  key: string; title: string; value: string; icon: React.ElementType;
+  cur?: number; prev?: number; invert?: boolean;
+};
+
+/** Pastille de variation par rapport à la période précédente. */
+const Delta = ({ current, previous, invert = false }: { current: number; previous?: number; invert?: boolean }) => {
+  if (previous === undefined) return null;
+  if (previous === 0 && current === 0) return null;
+  const pct = previous === 0 ? 100 : ((current - previous) / previous) * 100;
+  const up = pct >= 0;
+  const good = invert ? !up : up;
+  return (
+    <span className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-xs font-semibold ${good ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400' : 'bg-red-50 text-red-600 dark:bg-red-500/15 dark:text-red-400'}`}>
+      {up ? <ArrowUpRight className="h-3 w-3" /> : <ArrowDownRight className="h-3 w-3" />}
+      {Math.abs(pct).toFixed(1)}%
+    </span>
+  );
 };
 
 const Dashboard = () => {
   const { user, selectedPaysId } = useAuth();
-  const roleConfig = user ? ROLES_CONFIG[user.role] : null;
+  const navigate = useNavigate();
   const { isColumnVisible: v } = useViewSettings('dashboard');
 
   const isSelfOrderer = isFieldPartnerRole(user?.role);
 
   const [period, setPeriod] = useState<string>('6m');
   const [stats, setStats] = useState({ orders: 0, products: 0, lowStock: 0, revenue: 0, deliveries: 0, pendingPayments: 0 });
+  const [prevStats, setPrevStats] = useState<{ orders: number; revenue: number; deliveries: number; pendingPayments: number } | null>(null);
   const [ordersByStatus, setOrdersByStatus] = useState<{ name: string; value: number }[]>([]);
   const [salesByCountry, setSalesByCountry] = useState<{ pays: string; total: number }[]>([]);
-  const [stockAlerts, setStockAlerts] = useState<{ name: string; quantite: number; seuil_min: number; category: string; voucher_formule: string | null }[]>([]);
+  const [countryNames, setCountryNames] = useState<Record<string, string>>({});
+  const [stockAlertsCount, setStockAlertsCount] = useState(0);
+  const [stockRows, setStockRows] = useState<StockRow[]>([]);
   const [recentOrders, setRecentOrders] = useState<any[]>([]);
-  const [monthlySales, setMonthlySales] = useState<{ month: string; ventes: number; commandes: number }[]>([]);
+  const [monthlySales, setMonthlySales] = useState<{ month: string; ventes: number; commandes: number; encaisse: number; attente: number }[]>([]);
   const [deliveriesByStatus, setDeliveriesByStatus] = useState<{ name: string; value: number }[]>([]);
   const [stockByCategory, setStockByCategory] = useState<{ category: string; quantite: number; valeur: number }[]>([]);
+
+  // Graphique des ventes : barre mise en avant (survol, sinon dernier mois)
+  const [hoverBar, setHoverBar] = useState<number | null>(null);
+  // Tableau d'inventaire : tri et filtre
+  const [sortKey, setSortKey] = useState<SortKey>('state');
+  const [sortAsc, setSortAsc] = useState(true);
+  const [stateFilter, setStateFilter] = useState<Record<StockState, boolean>>({ in: true, low: true, out: true });
 
   const paysFilter = selectedPaysId !== 'all' ? selectedPaysId : null;
   const paysNom = paysFilter ? (PAYS_LIST.find(p => p.id === paysFilter)?.nom || '') : '';
@@ -83,22 +142,37 @@ const Dashboard = () => {
   useEffect(() => {
     const fetchData = async () => {
       if (!user) return;
-      const periodStart = getPeriodStart().toISOString();
+      const startDate = getPeriodStart();
+      const periodStart = startDate.toISOString();
 
-      // Orders filtered by period
+      // Commandes de la période
       let ordersQuery = backend.from('orders').select('*').gte('created_at', periodStart);
       if (paysFilter) ordersQuery = ordersQuery.eq('pays_id', paysFilter);
       if (isSelfOrderer) ordersQuery = ordersQuery.eq('created_by', user.id);
       const { data: ordersData } = await ordersQuery;
       const orders = ordersData || [];
 
-      // Stats
-      const activeOrders = orders.filter(o => ['en_attente','validee_do','validee_ventes','en_preparation','en_livraison'].includes(o.status)).length;
+      // Période précédente de même durée, pour les pastilles de variation
+      const prevStart = new Date(2 * startDate.getTime() - Date.now()).toISOString();
+      let prevQuery = backend.from('orders').select('status, total, payment_status').gte('created_at', prevStart).lt('created_at', periodStart);
+      if (paysFilter) prevQuery = prevQuery.eq('pays_id', paysFilter);
+      if (isSelfOrderer) prevQuery = prevQuery.eq('created_by', user.id);
+      const { data: prevData } = await prevQuery;
+      const prev = prevData || [];
+      setPrevStats({
+        orders: prev.filter(o => ACTIVE_STATUSES.includes(o.status)).length,
+        revenue: prev.reduce((sum, o) => sum + (o.total || 0), 0),
+        deliveries: prev.filter(o => o.status === 'livree').length,
+        pendingPayments: prev.filter(o => o.payment_status !== 'paye').length,
+      });
+
+      // Indicateurs
+      const activeOrders = orders.filter(o => ACTIVE_STATUSES.includes(o.status)).length;
       const revenue = orders.reduce((sum, o) => sum + (o.total || 0), 0);
       const deliveredCount = orders.filter(o => o.status === 'livree').length;
       const pendingPayments = orders.filter(o => o.payment_status !== 'paye').length;
 
-      // Orders by status
+      // Commandes par statut
       const statusMap: Record<string, string> = {
         en_attente: 'En attente', en_cours: 'En cours', validee: 'Validée',
         livree: 'Livrée', annulee: 'Annulée',
@@ -109,28 +183,30 @@ const Dashboard = () => {
       }, {} as Record<string, number>);
       setOrdersByStatus(Object.entries(statusCounts).map(([k, val]) => ({ name: statusMap[k] || k, value: val })));
 
-      // Deliveries by status
+      // Livraisons par statut
       const deliveryStatusMap: Record<string, string> = {
         en_attente: 'En attente', en_cours: 'En transit', validee: 'Prête', livree: 'Livrée', annulee: 'Annulée',
       };
       setDeliveriesByStatus(Object.entries(statusCounts).map(([k, val]) => ({ name: deliveryStatusMap[k] || k, value: val })));
 
-      // Recent orders
-      setRecentOrders(orders.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()).slice(0, 5));
+      // Commandes récentes
+      setRecentOrders([...orders].sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()).slice(0, 5));
 
-      // Monthly sales (based on period)
+      // Ventes mensuelles, avec la part encaissée et la part en attente
       const monthsCount = getMonthsCount();
-      const monthlyData: Record<string, { ventes: number; commandes: number }> = {};
+      const monthlyData: Record<string, { ventes: number; commandes: number; encaisse: number; attente: number }> = {};
       for (let i = monthsCount - 1; i >= 0; i--) {
         const d = subMonths(new Date(), i);
         const key = format(startOfMonth(d), 'yyyy-MM');
-        monthlyData[key] = { ventes: 0, commandes: 0 };
+        monthlyData[key] = { ventes: 0, commandes: 0, encaisse: 0, attente: 0 };
       }
       orders.forEach(o => {
         const key = o.created_at.substring(0, 7);
         if (monthlyData[key]) {
           monthlyData[key].ventes += o.total || 0;
           monthlyData[key].commandes += 1;
+          if (o.payment_status === 'paye') monthlyData[key].encaisse += o.total || 0;
+          else monthlyData[key].attente += o.total || 0;
         }
       });
       setMonthlySales(Object.entries(monthlyData).map(([key, val]) => {
@@ -138,36 +214,40 @@ const Dashboard = () => {
         return { month: format(d, 'MMM yy', { locale: fr }), ...val };
       }));
 
-      // Sales by country
+      // Ventes par pays
       const { data: paysData } = await backend.from('pays').select('*');
       const countryMap = (paysData || []).reduce((acc, p) => { acc[p.id] = p.nom; return acc; }, {} as Record<string, string>);
+      setCountryNames(countryMap);
       const salesMap = orders.reduce((acc, o) => {
         acc[o.pays_id] = (acc[o.pays_id] || 0) + (o.total || 0);
         return acc;
       }, {} as Record<string, number>);
       setSalesByCountry(Object.entries(salesMap).map(([k, val]) => ({ pays: countryMap[k] || k, total: val })));
 
-      // Stock data
+      // Stock
       let stockItems: any[] = [];
       if (!isSelfOrderer) {
-        let stockQuery = backend.from('stock').select('*, products(name, category, prix_vente, voucher_formule)');
+        let stockQuery = backend.from('stock').select('*, products(name, reference, category, prix_vente, voucher_formule)');
         if (paysFilter) stockQuery = stockQuery.eq('pays_id', paysFilter);
         const { data: stockData } = await stockQuery;
         stockItems = stockData || [];
       }
 
-      const alerts = stockItems
-        .filter((s: any) => getStockAlert(s.quantite, s.products?.category, s.products?.voucher_formule, s.seuil_min).isAlert)
-        .map((s: any) => ({
-          name: s.products?.name || 'Inconnu',
-          quantite: s.quantite,
-          seuil_min: s.seuil_min,
-          category: s.products?.category || '',
-          voucher_formule: s.products?.voucher_formule || null,
-        }));
-      setStockAlerts(alerts);
+      const rows: StockRow[] = stockItems.map((s: any) => ({
+        id: s.id,
+        name: s.products?.name || 'Inconnu',
+        reference: s.products?.reference || '—',
+        category: s.products?.category || 'Autre',
+        entrepot: s.entrepot || '',
+        pays_id: s.pays_id,
+        quantite: s.quantite,
+        alert: getStockAlert(s.quantite, s.products?.category, s.products?.voucher_formule, s.seuil_min),
+      }));
+      setStockRows(rows);
+      const alertsCount = rows.filter(r => r.alert.isAlert).length;
+      setStockAlertsCount(alertsCount);
 
-      // Stock by category
+      // Stock par catégorie
       const catMap: Record<string, { quantite: number; valeur: number }> = {};
       stockItems.forEach((s: any) => {
         const cat = s.products?.category || 'Autre';
@@ -177,19 +257,17 @@ const Dashboard = () => {
       });
       setStockByCategory(Object.entries(catMap).map(([category, val]) => ({ category, ...val })));
 
-      // Products count
+      // Nombre de produits (communs à tous les pays : pas de filtre par pays)
       let productsCount: number | null = 0;
       if (!isSelfOrderer) {
-        // Produits communs à tous les pays : pas de filtre par pays.
-        const productsQuery = backend.from('products').select('id', { count: 'exact', head: true });
-        const { count } = await productsQuery;
+        const { count } = await backend.from('products').select('id', { count: 'exact', head: true });
         productsCount = count;
       }
 
       setStats({
         orders: activeOrders,
         products: productsCount || 0,
-        lowStock: alerts.length,
+        lowStock: alertsCount,
         revenue,
         deliveries: deliveredCount,
         pendingPayments,
@@ -197,178 +275,409 @@ const Dashboard = () => {
     };
 
     fetchData();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [paysFilter, period, user?.id, isSelfOrderer]);
 
-  const allStatCardsDefault = [
-    { key: 'total_commandes', title: 'Commandes actives', value: stats.orders.toString(), icon: ShoppingCart, color: 'text-blue-500', bgColor: 'bg-blue-500/10' },
-    { key: 'total_produits', title: 'Produits', value: stats.products.toString(), icon: Package, color: 'text-emerald-500', bgColor: 'bg-emerald-500/10' },
-    { key: 'alertes_stock', title: 'Alertes stock', value: stats.lowStock.toString(), icon: AlertTriangle, color: 'text-amber-500', bgColor: 'bg-amber-500/10' },
-    { key: 'chiffre_affaires', title: "Chiffre d'affaires", value: formatCFA(stats.revenue), icon: DollarSign, color: 'text-purple-500', bgColor: 'bg-purple-500/10' },
-    { key: 'total_livraisons', title: 'Livraisons effectuées', value: stats.deliveries.toString(), icon: Truck, color: 'text-teal-500', bgColor: 'bg-teal-500/10' },
-    { key: 'paiements_en_attente', title: 'Paiements en attente', value: stats.pendingPayments.toString(), icon: Clock, color: 'text-orange-500', bgColor: 'bg-orange-500/10' },
+  const allStatCardsDefault: StatCard[] = [
+    { key: 'total_commandes', title: 'Commandes actives', value: stats.orders.toString(), icon: ShoppingCart, cur: stats.orders, prev: prevStats?.orders },
+    { key: 'total_produits', title: 'Produits', value: stats.products.toString(), icon: Package },
+    { key: 'alertes_stock', title: 'Alertes stock', value: stats.lowStock.toString(), icon: AlertTriangle },
+    { key: 'chiffre_affaires', title: "Chiffre d'affaires", value: formatCFA(stats.revenue), icon: DollarSign, cur: stats.revenue, prev: prevStats?.revenue },
+    { key: 'total_livraisons', title: 'Livraisons effectuées', value: stats.deliveries.toString(), icon: Truck, cur: stats.deliveries, prev: prevStats?.deliveries },
+    { key: 'paiements_en_attente', title: 'Paiements en attente', value: stats.pendingPayments.toString(), icon: Clock, cur: stats.pendingPayments, prev: prevStats?.pendingPayments, invert: true },
   ];
 
-  const allStatCardsSelf = [
-    { key: 'total_commandes', title: 'Mes commandes', value: stats.orders.toString(), icon: ShoppingCart, color: 'text-blue-500', bgColor: 'bg-blue-500/10' },
-    { key: 'chiffre_affaires', title: 'Total dépensé', value: formatCFA(stats.revenue), icon: DollarSign, color: 'text-purple-500', bgColor: 'bg-purple-500/10' },
-    { key: 'paiements_en_attente', title: 'Paiements en attente', value: stats.pendingPayments.toString(), icon: Clock, color: 'text-orange-500', bgColor: 'bg-orange-500/10' },
-    { key: 'total_livraisons', title: 'Livraisons reçues', value: stats.deliveries.toString(), icon: Truck, color: 'text-teal-500', bgColor: 'bg-teal-500/10' },
+  const allStatCardsSelf: StatCard[] = [
+    { key: 'total_commandes', title: 'Mes commandes', value: stats.orders.toString(), icon: ShoppingCart, cur: stats.orders, prev: prevStats?.orders },
+    { key: 'chiffre_affaires', title: 'Total dépensé', value: formatCFA(stats.revenue), icon: DollarSign, cur: stats.revenue, prev: prevStats?.revenue },
+    { key: 'paiements_en_attente', title: 'Paiements en attente', value: stats.pendingPayments.toString(), icon: Clock, cur: stats.pendingPayments, prev: prevStats?.pendingPayments, invert: true },
+    { key: 'total_livraisons', title: 'Livraisons reçues', value: stats.deliveries.toString(), icon: Truck, cur: stats.deliveries, prev: prevStats?.deliveries },
   ];
 
   const statCards = (isSelfOrderer ? allStatCardsSelf : allStatCardsDefault).filter(c => v(c.key));
 
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'en_cours': return <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-700"><Clock className="h-3 w-3" /> En cours</span>;
-      case 'livree': return <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-emerald-100 text-emerald-700"><CheckCircle className="h-3 w-3" /> Livrée</span>;
-      case 'validee': return <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-teal-100 text-teal-700"><CheckCircle className="h-3 w-3" /> Validée</span>;
-      case 'validee_do': return <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-indigo-100 text-indigo-700"><CheckCircle className="h-3 w-3" /> Validée DO</span>;
-      case 'validee_ventes': return <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-blue-100 text-blue-700"><CheckCircle className="h-3 w-3" /> Validée Ventes</span>;
-      case 'en_attente': return <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-amber-100 text-amber-700"><AlertTriangle className="h-3 w-3" /> En attente</span>;
-      case 'annulee': return <span className="inline-flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium bg-red-100 text-red-700">Annulée</span>;
-      default: return null;
-    }
+  // Donut des alertes : répartition des lignes de stock
+  const stockSplit = useMemo(() => {
+    const c = { in: 0, low: 0, out: 0 };
+    stockRows.forEach(r => { c[stockState(r)] += 1; });
+    const total = stockRows.length;
+    const pct = (n: number) => (total ? Math.round((n / total) * 100) : 0);
+    return {
+      total,
+      data: [
+        { key: 'in', name: 'En stock', value: c.in, pct: pct(c.in), fill: GREEN },
+        { key: 'low', name: 'Stock bas', value: c.low, pct: pct(c.low), fill: RED },
+        { key: 'out', name: 'Rupture', value: c.out, pct: pct(c.out), fill: 'url(#hatch)' },
+      ],
+    };
+  }, [stockRows]);
+
+  const visibleRows = useMemo(() => {
+    const rows = stockRows.filter(r => stateFilter[stockState(r)]);
+    const val = (r: StockRow): string | number => {
+      switch (sortKey) {
+        case 'quantite': return r.quantite;
+        case 'state': return STATE_ORDER[stockState(r)] * 1e12 + r.quantite;
+        case 'entrepot': return `${countryNames[r.pays_id] || ''} ${r.entrepot}`;
+        default: return r[sortKey];
+      }
+    };
+    return [...rows].sort((a, b) => {
+      const x = val(a), y = val(b);
+      const cmp = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'fr');
+      return sortAsc ? cmp : -cmp;
+    });
+  }, [stockRows, stateFilter, sortKey, sortAsc, countryNames]);
+
+  const toggleSort = (key: SortKey) => {
+    if (key === sortKey) setSortAsc(a => !a);
+    else { setSortKey(key); setSortAsc(true); }
   };
+
+  const sortHead = (k: SortKey, label: string) => (
+    <TableHead>
+      <button onClick={() => toggleSort(k)} className="inline-flex items-center gap-1 hover:text-foreground">
+        {label}
+        <ChevronsUpDown className={`h-3.5 w-3.5 ${sortKey === k ? 'text-foreground' : 'opacity-50'}`} />
+      </button>
+    </TableHead>
+  );
+
+  const getStatusBadge = (status: string) => {
+    const map: Record<string, { label: string; variant: 'success' | 'warning' | 'danger' | 'muted' | 'secondary' }> = {
+      en_attente: { label: 'En attente', variant: 'warning' },
+      validee_do: { label: 'Validée DO', variant: 'secondary' },
+      validee_ventes: { label: 'Validée Ventes', variant: 'secondary' },
+      en_preparation: { label: 'En préparation', variant: 'secondary' },
+      en_livraison: { label: 'En livraison', variant: 'secondary' },
+      en_cours: { label: 'En cours', variant: 'secondary' },
+      validee: { label: 'Validée', variant: 'success' },
+      livree: { label: 'Livrée', variant: 'success' },
+      annulee: { label: 'Annulée', variant: 'danger' },
+    };
+    const b = map[status];
+    return b ? <Badge variant={b.variant}>{b.label}</Badge> : <Badge variant="muted">{status}</Badge>;
+  };
+
+  const activeBar = hoverBar ?? monthlySales.length - 1;
+  const active = monthlySales[activeBar];
+  const showStock = v('stock_value') && !isSelfOrderer;
+  const showSales = v('chiffre_affaires');
+  const paidLabel = isSelfOrderer ? 'Payé' : 'Encaissé';
 
   return (
     <div className="space-y-6">
-      {/* Welcome Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 animate-fade-in-up">
+      {/* Titre de page + période */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between animate-fade-in-up">
         <div>
-          <h1 className="text-2xl font-bold text-foreground">
-            {getGreeting()}, {user?.firstName || 'Utilisateur'} 👋
-          </h1>
-          <p className="text-muted-foreground">Voici un aperçu de votre activité</p>
+          <h2 className="text-2xl font-bold tracking-tight text-foreground">Tableau de bord</h2>
+          <p className="text-sm text-muted-foreground">Aperçu de votre activité{titleSuffix} · {periodLabel}</p>
         </div>
-        <div className="flex items-center gap-3">
-          <Select value={period} onValueChange={setPeriod}>
-            <SelectTrigger className="w-[180px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="7d">7 derniers jours</SelectItem>
-              <SelectItem value="30d">30 derniers jours</SelectItem>
-              <SelectItem value="3m">3 derniers mois</SelectItem>
-              <SelectItem value="6m">6 derniers mois</SelectItem>
-              <SelectItem value="1y">12 derniers mois</SelectItem>
-            </SelectContent>
-          </Select>
-          <div className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg ${roleConfig?.color} text-white`}>
-            <Users className="h-4 w-4" />
-            <span className="font-medium">{roleConfig?.label}</span>
-          </div>
-        </div>
+        <Select value={period} onValueChange={setPeriod}>
+          <SelectTrigger className="w-[190px] rounded-full bg-card">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="7d">7 derniers jours</SelectItem>
+            <SelectItem value="30d">30 derniers jours</SelectItem>
+            <SelectItem value="3m">3 derniers mois</SelectItem>
+            <SelectItem value="6m">6 derniers mois</SelectItem>
+            <SelectItem value="1y">12 derniers mois</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
-      {/* Stats Grid */}
+      {/* Cartes KPI */}
       {statCards.length > 0 && (
-        <div className="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-6">
+        <div className={`grid gap-4 grid-cols-1 sm:grid-cols-2 ${statCards.length === 4 ? 'xl:grid-cols-4' : statCards.length <= 3 ? 'xl:grid-cols-3' : 'xl:grid-cols-3 2xl:grid-cols-6'}`}>
           {statCards.map((stat, i) => (
-            <Card key={stat.key} className={`glass-card-premium card-hover animate-fade-in-up stagger-${i + 1}`}>
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between">
-                  <div className={`p-2.5 rounded-xl ${stat.bgColor} transition-transform duration-200 group-hover:scale-110`}>
-                    <stat.icon className={`h-5 w-5 ${stat.color}`} />
-                  </div>
+            <Card key={stat.key} className={`glass-card-premium animate-fade-in-up stagger-${i + 1}`}>
+              <CardContent className="p-5">
+                <div className="flex items-center gap-2 text-sm font-medium text-muted-foreground">
+                  <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-muted/50">
+                    <stat.icon className="h-4 w-4 text-foreground/70" strokeWidth={1.75} />
+                  </span>
+                  {stat.title}
                 </div>
-                <div className="mt-3">
-                  <p className="text-xl font-bold text-foreground tracking-tight">{stat.value}</p>
-                  <p className="text-xs text-muted-foreground font-medium mt-0.5">{stat.title}</p>
+                <div className="mt-4 flex flex-wrap items-end justify-between gap-2">
+                  <p className="text-2xl font-bold tracking-tight text-foreground">{stat.value}</p>
+                  {stat.cur !== undefined && <Delta current={stat.cur} previous={stat.prev} invert={stat.invert} />}
                 </div>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {stat.cur !== undefined ? 'vs période précédente' : stat.key === 'alertes_stock' ? 'lignes sous le seuil' : 'au catalogue'}
+                </p>
               </CardContent>
             </Card>
           ))}
         </div>
       )}
 
-      {/* Row 1: Monthly Sales Trend + Sales by Country */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        {v('chiffre_affaires') && (
-          <Card className="border border-border/50">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <TrendingUp className="h-5 w-5 text-primary" />
-                Tendance des ventes{titleSuffix}
-              </CardTitle>
-              <CardDescription>Évolution du CA — {periodLabel}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <ResponsiveContainer width="100%" height={260}>
-                <AreaChart data={monthlySales}>
-                  <defs>
-                    <linearGradient id="salesGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="hsl(215, 70%, 55%)" stopOpacity={0.3} />
-                      <stop offset="95%" stopColor="hsl(215, 70%, 55%)" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                  <XAxis dataKey="month" stroke="hsl(var(--muted-foreground))" fontSize={12} />
-                  <YAxis stroke="hsl(var(--muted-foreground))" fontSize={11} tickFormatter={(val) => `${(val / 1000000).toFixed(1)}M`} />
-                  <Tooltip formatter={(value: number) => formatCFA(value)} contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px' }} />
-                  <Area type="monotone" dataKey="ventes" name="Ventes" stroke="hsl(215, 70%, 55%)" fill="url(#salesGradient)" strokeWidth={2} />
-                </AreaChart>
-              </ResponsiveContainer>
-            </CardContent>
-          </Card>
-        )}
+      {/* Flux des ventes + Alertes de stock */}
+      {(showSales || showStock) && (
+        <div className="grid gap-6 lg:grid-cols-3">
+          {showSales && (
+            <Card className={showStock ? 'lg:col-span-2' : 'lg:col-span-3'}>
+              <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2 space-y-0 pb-2">
+                <div>
+                  <CardTitle className="text-base font-semibold">{isSelfOrderer ? 'Flux des achats' : 'Flux des ventes'}</CardTitle>
+                  <p className="mt-1 text-2xl font-bold tracking-tight">{formatCFA(stats.revenue)}</p>
+                </div>
+                <div className="flex items-center gap-4 text-xs text-muted-foreground">
+                  <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-primary" />{paidLabel}</span>
+                  <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full" style={{ background: 'hsl(var(--chart-expense))' }} />En attente</span>
+                </div>
+              </CardHeader>
+              <CardContent>
+                <ResponsiveContainer width="100%" height={280}>
+                  <BarChart
+                    data={monthlySales}
+                    barCategoryGap="22%"
+                    onMouseLeave={() => setHoverBar(null)}
+                    onMouseMove={(st: any) => { if (st && typeof st.activeTooltipIndex === 'number') setHoverBar(st.activeTooltipIndex); }}
+                  >
+                    <defs>
+                      <pattern id="barHatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                        <rect width="6" height="6" fill="hsl(var(--muted))" />
+                        <line x1="0" y1="0" x2="0" y2="6" stroke="hsl(var(--chart-neutral))" strokeWidth="3" />
+                      </pattern>
+                    </defs>
+                    <CartesianGrid vertical={false} strokeDasharray="4 4" stroke="hsl(var(--border))" />
+                    <XAxis dataKey="month" axisLine={false} tickLine={false} stroke="hsl(var(--muted-foreground))" fontSize={12} />
+                    <YAxis axisLine={false} tickLine={false} stroke="hsl(var(--muted-foreground))" fontSize={11} tickFormatter={formatShort} width={44} />
+                    <Tooltip cursor={false} contentStyle={TOOLTIP_STYLE} formatter={(value: number, name: string) => [formatCFA(value), name]} />
+                    <Bar dataKey="encaisse" name={paidLabel} stackId="v" radius={[8, 8, 8, 8]}>
+                      {monthlySales.map((_, idx) => (
+                        <Cell key={idx} fill={idx === activeBar ? 'hsl(var(--primary))' : 'url(#barHatch)'} />
+                      ))}
+                    </Bar>
+                    <Bar dataKey="attente" name="En attente" stackId="v" radius={[8, 8, 8, 8]}>
+                      {monthlySales.map((_, idx) => (
+                        <Cell key={idx} fill={idx === activeBar ? 'hsl(var(--chart-expense))' : 'url(#barHatch)'} />
+                      ))}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+                {active && (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    <span className="font-medium capitalize text-foreground">{active.month}</span> : {formatCFA(active.encaisse)} {isSelfOrderer ? 'payés' : 'encaissés'}, {formatCFA(active.attente)} en attente · {active.commandes} commande(s)
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          )}
 
-        {v('chiffre_affaires') && !isSelfOrderer && (
-          <Card className="border border-border/50">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <BarChart3 className="h-5 w-5 text-primary" />
-                {paysFilter ? `Ventes ${paysNom}` : 'Ventes par pays'}
-              </CardTitle>
-              <CardDescription>{paysFilter ? `Chiffre d'affaires — ${paysNom}` : "Chiffre d'affaires par pays"}</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <ResponsiveContainer width="100%" height={260}>
-                <BarChart data={salesByCountry}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                  <XAxis dataKey="pays" stroke="hsl(var(--muted-foreground))" fontSize={12} />
-                  <YAxis stroke="hsl(var(--muted-foreground))" fontSize={11} tickFormatter={(val) => `${(val / 1000000).toFixed(1)}M`} />
-                  <Tooltip formatter={(value: number) => formatCFA(value)} contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px' }} />
-                  <Bar dataKey="total" name="Ventes" radius={[4, 4, 0, 0]}>
-                    {salesByCountry.map((_, index) => (
-                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </CardContent>
-          </Card>
-        )}
-      </div>
+          {showStock && (
+            <Card className={showSales ? '' : 'lg:col-span-3'}>
+              <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                <CardTitle className="text-base font-semibold">Alertes de stock</CardTitle>
+                <Button variant="ghost" size="sm" className="h-8 rounded-full text-xs" onClick={() => navigate('/dashboard/inventory')}>
+                  Voir <ArrowRight className="ml-1 h-3.5 w-3.5" />
+                </Button>
+              </CardHeader>
+              <CardContent>
+                <div className="relative">
+                  <ResponsiveContainer width="100%" height={210}>
+                    <PieChart>
+                      <defs>
+                        <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                          <rect width="6" height="6" fill="hsl(var(--muted))" />
+                          <line x1="0" y1="0" x2="0" y2="6" stroke="hsl(var(--muted-foreground) / 0.45)" strokeWidth="3" />
+                        </pattern>
+                      </defs>
+                      <Pie
+                        data={stockSplit.total ? stockSplit.data : [{ name: 'Aucun', value: 1, fill: 'hsl(var(--muted))' }]}
+                        cx="50%" cy="50%" innerRadius={62} outerRadius={92}
+                        paddingAngle={stockSplit.total ? 3 : 0} cornerRadius={6}
+                        dataKey="value" stroke="none" startAngle={90} endAngle={-270}
+                      >
+                        {(stockSplit.total ? stockSplit.data : [{ fill: 'hsl(var(--muted))' }]).map((d, idx) => (
+                          <Cell key={idx} fill={d.fill} />
+                        ))}
+                      </Pie>
+                      {stockSplit.total > 0 && <Tooltip contentStyle={TOOLTIP_STYLE} />}
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                    <span className="text-2xl font-bold">{stockSplit.total}</span>
+                    <span className="text-xs text-muted-foreground">lignes de stock</span>
+                  </div>
+                </div>
+                <div className="mt-4 grid grid-cols-3 gap-2">
+                  {stockSplit.data.map(d => (
+                    <div key={d.key} className="rounded-xl border border-border p-2.5">
+                      <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <span
+                          className={`h-2.5 w-2.5 shrink-0 rounded-full ${d.key === 'out' ? 'bg-hatch border border-border' : ''}`}
+                          style={d.key === 'out' ? undefined : { background: d.fill }}
+                        />
+                        <span className="truncate">{d.name}</span>
+                      </div>
+                      <p className="mt-1 text-lg font-bold">{d.value}</p>
+                      <p className="text-[11px] text-muted-foreground">{d.pct}%</p>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+          )}
+        </div>
+      )}
 
-      {/* Row 2: Orders by Status + Deliveries + Stock by Category */}
+      {/* Inventaire produits */}
+      {showStock && (
+        <Card>
+          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+            <div>
+              <CardTitle className="text-base font-semibold">Inventaire produits{titleSuffix}</CardTitle>
+              <p className="mt-1 text-xs text-muted-foreground">{visibleRows.length} ligne(s) · {stockAlertsCount} sous le seuil</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="sm" className="h-9 rounded-full">
+                    <SlidersHorizontal className="mr-1.5 h-4 w-4" /> Filtrer
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-44">
+                  <DropdownMenuLabel>Statut</DropdownMenuLabel>
+                  <DropdownMenuSeparator />
+                  {(Object.keys(STATE_BADGE) as StockState[]).map(k => (
+                    <DropdownMenuCheckboxItem
+                      key={k}
+                      checked={stateFilter[k]}
+                      onCheckedChange={(c) => setStateFilter(f => ({ ...f, [k]: !!c }))}
+                    >
+                      {STATE_BADGE[k].label}
+                    </DropdownMenuCheckboxItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+              <Button size="sm" className="h-9 rounded-full" onClick={() => navigate('/dashboard/inventory')}>Voir tout</Button>
+            </div>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  {sortHead('name', 'Nom')}
+                  {sortHead('reference', 'Référence')}
+                  {sortHead('category', 'Catégorie')}
+                  {sortHead('entrepot', 'Emplacement')}
+                  {sortHead('quantite', 'Unités')}
+                  {sortHead('state', 'Statut')}
+                  <TableHead className="text-right">Action</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {visibleRows.length === 0 && (
+                  <TableRow><TableCell colSpan={7} className="py-8 text-center text-sm text-muted-foreground">Aucune ligne de stock</TableCell></TableRow>
+                )}
+                {visibleRows.slice(0, 8).map(r => {
+                  const st = STATE_BADGE[stockState(r)];
+                  return (
+                    <TableRow key={r.id}>
+                      <TableCell>
+                        <div className="flex items-center gap-3">
+                          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/60">
+                            <Package className="h-4 w-4 text-muted-foreground" strokeWidth={1.75} />
+                          </span>
+                          <span className="font-medium text-foreground">{r.name}</span>
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">{r.reference}</TableCell>
+                      <TableCell className="text-muted-foreground">{r.category}</TableCell>
+                      <TableCell className="text-muted-foreground">{[countryNames[r.pays_id], r.entrepot].filter(Boolean).join(' · ') || '—'}</TableCell>
+                      <TableCell className="font-medium">{formatNumber(r.quantite)}</TableCell>
+                      <TableCell><Badge variant={st.variant}>{st.label}</Badge></TableCell>
+                      <TableCell className="text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <Button variant="outline" size="icon" className="h-8 w-8 rounded-lg" title="Gérer le stock" onClick={() => navigate('/dashboard/inventory')}>
+                            <PencilLine className="h-4 w-4" />
+                          </Button>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button variant="outline" size="icon" className="h-8 w-8 rounded-lg" title="Plus d'actions">
+                                <MoreVertical className="h-4 w-4" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem onClick={() => navigate('/dashboard/inventory')}>Ouvrir dans Stocks</DropdownMenuItem>
+                              <DropdownMenuItem onClick={() => navigate('/dashboard/products')}>Voir les produits</DropdownMenuItem>
+                              <DropdownMenuItem onClick={() => navigate('/dashboard/orders')}>Voir les commandes</DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
+
+      {!isSelfOrderer && <AnomalyRecommendations />}
+
+      {/* Commandes récentes */}
+      {v('total_commandes') && (
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0">
+            <div>
+              <CardTitle className="text-base font-semibold">Commandes récentes{titleSuffix}</CardTitle>
+              <p className="mt-1 text-xs text-muted-foreground">Les 5 dernières commandes</p>
+            </div>
+            <Button variant="outline" size="sm" className="h-9 rounded-full" onClick={() => navigate('/dashboard/orders')}>Voir tout</Button>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>N°</TableHead>
+                  <TableHead>Client</TableHead>
+                  <TableHead>Date</TableHead>
+                  {showSales && <TableHead className="text-right">Montant</TableHead>}
+                  <TableHead>Statut</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {recentOrders.length === 0 && (
+                  <TableRow><TableCell colSpan={5} className="py-8 text-center text-sm text-muted-foreground">Aucune commande</TableCell></TableRow>
+                )}
+                {recentOrders.map(order => (
+                  <TableRow key={order.id}>
+                    <TableCell className="font-medium">{order.order_number}</TableCell>
+                    <TableCell className="text-muted-foreground">{order.client}</TableCell>
+                    <TableCell className="text-muted-foreground">{new Date(order.created_at).toLocaleDateString('fr-FR')}</TableCell>
+                    {showSales && <TableCell className="text-right font-medium">{formatCFA(order.total)}</TableCell>}
+                    <TableCell>{getStatusBadge(order.status)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Analyses complémentaires */}
       <div className="grid gap-6 lg:grid-cols-3">
         {v('total_commandes') && (
-          <Card className="border border-border/50">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <ShoppingCart className="h-5 w-5 text-primary" />
-                Commandes par statut{titleSuffix}
-              </CardTitle>
-            </CardHeader>
+          <Card>
+            <CardHeader className="pb-2"><CardTitle className="text-base font-semibold">Commandes par statut</CardTitle></CardHeader>
             <CardContent>
-              <ResponsiveContainer width="100%" height={200}>
+              <ResponsiveContainer width="100%" height={180}>
                 <PieChart>
-                  <Pie data={ordersByStatus} cx="50%" cy="50%" innerRadius={45} outerRadius={75} paddingAngle={4} dataKey="value">
-                    {ordersByStatus.map((_, index) => (
-                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                    ))}
+                  <Pie data={ordersByStatus} cx="50%" cy="50%" innerRadius={48} outerRadius={76} paddingAngle={3} cornerRadius={5} dataKey="value" stroke="none">
+                    {ordersByStatus.map((_, index) => <Cell key={index} fill={COLORS[index % COLORS.length]} />)}
                   </Pie>
-                  <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px' }} />
+                  <Tooltip contentStyle={TOOLTIP_STYLE} />
                 </PieChart>
               </ResponsiveContainer>
-              <div className="space-y-1.5 mt-2">
+              <div className="mt-2 space-y-1.5">
                 {ordersByStatus.map((item, i) => (
-                  <div key={item.name} className="flex items-center justify-between text-sm">
-                    <div className="flex items-center gap-2">
-                      <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: COLORS[i % COLORS.length] }} />
-                      <span className="text-muted-foreground text-xs">{item.name}</span>
-                    </div>
-                    <span className="font-medium text-foreground text-xs">{item.value}</span>
+                  <div key={item.name} className="flex items-center justify-between text-xs">
+                    <span className="flex items-center gap-2 text-muted-foreground"><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: COLORS[i % COLORS.length] }} />{item.name}</span>
+                    <span className="font-medium">{item.value}</span>
                   </div>
                 ))}
               </div>
@@ -377,32 +686,22 @@ const Dashboard = () => {
         )}
 
         {v('total_livraisons') && (
-          <Card className="border border-border/50">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Truck className="h-5 w-5 text-teal-500" />
-                Livraisons par statut{titleSuffix}
-              </CardTitle>
-            </CardHeader>
+          <Card>
+            <CardHeader className="pb-2"><CardTitle className="text-base font-semibold">Livraisons par statut</CardTitle></CardHeader>
             <CardContent>
-              <ResponsiveContainer width="100%" height={200}>
+              <ResponsiveContainer width="100%" height={180}>
                 <PieChart>
-                  <Pie data={deliveriesByStatus} cx="50%" cy="50%" innerRadius={45} outerRadius={75} paddingAngle={4} dataKey="value">
-                    {deliveriesByStatus.map((_, index) => (
-                      <Cell key={`cell-${index}`} fill={COLORS[(index + 2) % COLORS.length]} />
-                    ))}
+                  <Pie data={deliveriesByStatus} cx="50%" cy="50%" innerRadius={48} outerRadius={76} paddingAngle={3} cornerRadius={5} dataKey="value" stroke="none">
+                    {deliveriesByStatus.map((_, index) => <Cell key={index} fill={COLORS[(index + 1) % COLORS.length]} />)}
                   </Pie>
-                  <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px' }} />
+                  <Tooltip contentStyle={TOOLTIP_STYLE} />
                 </PieChart>
               </ResponsiveContainer>
-              <div className="space-y-1.5 mt-2">
+              <div className="mt-2 space-y-1.5">
                 {deliveriesByStatus.map((item, i) => (
-                  <div key={item.name} className="flex items-center justify-between text-sm">
-                    <div className="flex items-center gap-2">
-                      <div className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: COLORS[(i + 2) % COLORS.length] }} />
-                      <span className="text-muted-foreground text-xs">{item.name}</span>
-                    </div>
-                    <span className="font-medium text-foreground text-xs">{item.value}</span>
+                  <div key={item.name} className="flex items-center justify-between text-xs">
+                    <span className="flex items-center gap-2 text-muted-foreground"><span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: COLORS[(i + 1) % COLORS.length] }} />{item.name}</span>
+                    <span className="font-medium">{item.value}</span>
                   </div>
                 ))}
               </div>
@@ -410,30 +709,23 @@ const Dashboard = () => {
           </Card>
         )}
 
-        {v('stock_value') && !isSelfOrderer && (
-          <Card className="border border-border/50">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Package className="h-5 w-5 text-emerald-500" />
-                Stock par catégorie{titleSuffix}
-              </CardTitle>
-            </CardHeader>
+        {showStock && (
+          <Card>
+            <CardHeader className="pb-2"><CardTitle className="text-base font-semibold">Stock par catégorie</CardTitle></CardHeader>
             <CardContent>
-              <ResponsiveContainer width="100%" height={200}>
+              <ResponsiveContainer width="100%" height={180}>
                 <BarChart data={stockByCategory} layout="vertical">
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                  <XAxis type="number" stroke="hsl(var(--muted-foreground))" fontSize={11} />
-                  <YAxis dataKey="category" type="category" stroke="hsl(var(--muted-foreground))" fontSize={11} width={80} />
-                  <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px' }} />
-                  <Bar dataKey="quantite" name="Quantité" fill="hsl(150, 60%, 45%)" radius={[0, 4, 4, 0]} />
+                  <CartesianGrid horizontal={false} strokeDasharray="4 4" stroke="hsl(var(--border))" />
+                  <XAxis type="number" axisLine={false} tickLine={false} stroke="hsl(var(--muted-foreground))" fontSize={11} tickFormatter={formatShort} />
+                  <YAxis dataKey="category" type="category" axisLine={false} tickLine={false} stroke="hsl(var(--muted-foreground))" fontSize={11} width={84} />
+                  <Tooltip cursor={{ fill: 'hsl(var(--muted))' }} contentStyle={TOOLTIP_STYLE} />
+                  <Bar dataKey="quantite" name="Quantité" fill="hsl(var(--primary))" radius={[0, 6, 6, 0]} barSize={14} />
                 </BarChart>
               </ResponsiveContainer>
-              {v('chiffre_affaires') && stockByCategory.length > 0 && (
-                <div className="mt-3 p-3 rounded-lg bg-muted/30">
+              {showSales && stockByCategory.length > 0 && (
+                <div className="mt-3 rounded-xl border border-border p-3">
                   <p className="text-xs text-muted-foreground">Valeur totale du stock</p>
-                  <p className="text-lg font-bold text-foreground">
-                    {formatCFA(stockByCategory.reduce((sum, c) => sum + c.valeur, 0))}
-                  </p>
+                  <p className="text-lg font-bold">{formatCFA(stockByCategory.reduce((sum, c) => sum + c.valeur, 0))}</p>
                 </div>
               )}
             </CardContent>
@@ -441,96 +733,44 @@ const Dashboard = () => {
         )}
       </div>
 
-      {/* Row 3: Volume de commandes mensuel */}
-      {v('total_commandes') && (
-        <Card className="border border-border/50">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <BarChart3 className="h-5 w-5 text-primary" />
-                Volume de commandes mensuel{titleSuffix}
-            </CardTitle>
-            <CardDescription>Nombre de commandes — {periodLabel}</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ResponsiveContainer width="100%" height={220}>
-              <LineChart data={monthlySales}>
-                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                <XAxis dataKey="month" stroke="hsl(var(--muted-foreground))" fontSize={12} />
-                <YAxis stroke="hsl(var(--muted-foreground))" fontSize={11} allowDecimals={false} />
-                <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px' }} />
-                <Line type="monotone" dataKey="commandes" name="Commandes" stroke="hsl(280, 60%, 55%)" strokeWidth={2} dot={{ r: 4 }} activeDot={{ r: 6 }} />
-              </LineChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Row 4: Stock Alerts + Recent Orders */}
-      {!isSelfOrderer && <AnomalyRecommendations />}
-
       <div className="grid gap-6 lg:grid-cols-2">
-        {v('stock_value') && !isSelfOrderer && (
-          <Card className="border border-border/50">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <AlertTriangle className="h-5 w-5 text-amber-500" />
-                Alertes de stock critique{titleSuffix}
+        {showSales && !isSelfOrderer && (
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-base font-semibold">
+                <BarChart3 className="h-4 w-4 text-muted-foreground" />
+                {paysFilter ? `Ventes ${paysNom}` : 'Ventes par pays'}
               </CardTitle>
-              <CardDescription>{stockAlerts.length} produit(s) en dessous du seuil</CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="space-y-3">
-                {stockAlerts.length === 0 && <p className="text-sm text-muted-foreground">Aucune alerte de stock</p>}
-                {stockAlerts.slice(0, 5).map((item) => {
-                  const alert = getStockAlert(item.quantite, item.category, item.voucher_formule, item.seuil_min);
-                  return (
-                    <div key={item.name} className="p-3 rounded-lg bg-muted/30 hover:bg-muted/50 transition-colors">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="font-medium text-foreground text-sm truncate">{item.name}</p>
-                          <p className="text-xs text-muted-foreground">{item.category} • Seuil: {item.seuil_min}</p>
-                        </div>
-                        <div className="flex items-center gap-2 flex-shrink-0">
-                          <span className="text-sm font-bold text-foreground">{item.quantite}</span>
-                          <Badge className={`border-transparent ${alert.className}`}>{alert.label}</Badge>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+              <ResponsiveContainer width="100%" height={240}>
+                <BarChart data={salesByCountry} barCategoryGap="30%">
+                  <CartesianGrid vertical={false} strokeDasharray="4 4" stroke="hsl(var(--border))" />
+                  <XAxis dataKey="pays" axisLine={false} tickLine={false} stroke="hsl(var(--muted-foreground))" fontSize={12} />
+                  <YAxis axisLine={false} tickLine={false} stroke="hsl(var(--muted-foreground))" fontSize={11} tickFormatter={formatShort} width={44} />
+                  <Tooltip cursor={{ fill: 'hsl(var(--muted))' }} formatter={(value: number) => formatCFA(value)} contentStyle={TOOLTIP_STYLE} />
+                  <Bar dataKey="total" name="Ventes" fill="hsl(var(--primary))" radius={[8, 8, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
             </CardContent>
           </Card>
         )}
 
         {v('total_commandes') && (
-          <Card className="border border-border/50">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <ShoppingCart className="h-5 w-5 text-primary" />
-                Commandes récentes{titleSuffix}
-              </CardTitle>
-              <CardDescription>Les 5 dernières commandes</CardDescription>
+          <Card className={showSales && !isSelfOrderer ? '' : 'lg:col-span-2'}>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base font-semibold">Volume de commandes mensuel</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="space-y-3">
-                {recentOrders.length === 0 && <p className="text-sm text-muted-foreground">Aucune commande</p>}
-                {recentOrders.map((order) => (
-                  <div key={order.id} className="flex items-center justify-between p-3 rounded-lg bg-muted/30 hover:bg-muted/50 transition-colors">
-                    <div>
-                      <p className="font-medium text-foreground text-sm">{order.order_number}</p>
-                      <p className="text-xs text-muted-foreground">{order.client}</p>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      {getStatusBadge(order.status)}
-                      <div className="text-right">
-                        {v('chiffre_affaires') && <p className="font-semibold text-foreground text-sm">{formatCFA(order.total)}</p>}
-                        <p className="text-xs text-muted-foreground">{new Date(order.created_at).toLocaleDateString('fr-FR')}</p>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <ResponsiveContainer width="100%" height={240}>
+                <LineChart data={monthlySales}>
+                  <CartesianGrid vertical={false} strokeDasharray="4 4" stroke="hsl(var(--border))" />
+                  <XAxis dataKey="month" axisLine={false} tickLine={false} stroke="hsl(var(--muted-foreground))" fontSize={12} />
+                  <YAxis axisLine={false} tickLine={false} stroke="hsl(var(--muted-foreground))" fontSize={11} allowDecimals={false} width={32} />
+                  <Tooltip contentStyle={TOOLTIP_STYLE} />
+                  <Line type="monotone" dataKey="commandes" name="Commandes" stroke="hsl(var(--primary))" strokeWidth={2.5} dot={{ r: 3 }} activeDot={{ r: 5 }} />
+                </LineChart>
+              </ResponsiveContainer>
             </CardContent>
           </Card>
         )}

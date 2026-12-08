@@ -31,7 +31,7 @@ import {
   BoxIcon,
   FileText,
   LogOut,
-  ChevronDown,
+  ChevronsUpDown,
   History,
   Sparkles,
   Tv,
@@ -48,28 +48,36 @@ import {
 } from '@/components/ui/dropdown-menu';
 
 const MandisLogo = ({ collapsed }: { collapsed: boolean }) => (
-  <div className="bg-white border-b-2 border-[#F07800] flex items-center justify-center px-3 py-2">
+  <div className={`flex items-center ${collapsed ? 'justify-center px-1' : 'gap-2.5 px-3'} py-4`}>
     <img
       src="/ma-logo.png"
       alt="Mandi's @frica Network"
-      className={collapsed ? "h-8 w-8 object-contain" : "h-11 w-auto max-w-[160px] object-contain"}
+      className={`${collapsed ? "h-8 w-8" : "h-10 w-auto max-w-[150px]"} object-contain dark:rounded-lg dark:bg-white dark:p-1`}
     />
   </div>
 );
 
 const NWLogo = ({ collapsed }: { collapsed: boolean }) => (
-  <div className="bg-[#1D44E8] flex flex-col items-center justify-center px-3 py-2">
-    <img
-      src="/nw-logo.png"
-      alt="New World TV"
-      className={collapsed ? "h-8 w-8 object-contain" : "h-14 w-auto max-w-[180px] object-contain"}
-      style={{ filter: 'brightness(0) invert(1)' }}
-    />
+  <div className={`flex items-center ${collapsed ? 'justify-center px-1' : 'gap-2.5 px-3'} py-4`}>
+    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1D44E8]">
+      <img
+        src="/nw-logo.png"
+        alt="New World TV"
+        className="h-7 w-7 object-contain"
+        style={{ filter: 'brightness(0) invert(1)' }}
+      />
+    </div>
     {!collapsed && (
-      <p className="text-[9px] italic text-white/60 mt-0.5 tracking-wider">by MANDI'S AFRICA</p>
+      <div className="leading-tight">
+        <p className="text-base font-bold text-sidebar-accent-foreground">New World TV</p>
+        <p className="text-[10px] italic tracking-wider text-sidebar-foreground/70">by MANDI'S AFRICA</p>
+      </div>
     )}
   </div>
 );
+
+const NAV_LINK = "relative flex items-center gap-3 px-3 py-2.5 rounded-xl border border-transparent text-sm transition-colors text-sidebar-foreground hover:text-sidebar-accent-foreground hover:bg-sidebar-accent/70";
+const NAV_ACTIVE = "bg-sidebar-accent text-sidebar-accent-foreground font-semibold border-sidebar-border shadow-[0_1px_2px_rgba(16,24,40,0.05)] hover:bg-sidebar-accent [&>svg]:text-primary";
 
 interface MenuItem {
   title: string;
@@ -151,7 +159,7 @@ export function AppSidebar() {
       collapsible="icon"
       className="border-r border-sidebar-border"
     >
-      <SidebarHeader className="p-0 border-b border-sidebar-border">
+      <SidebarHeader className="p-0">
         {isNWRole ? (
           <NWLogo collapsed={collapsed} />
         ) : (
@@ -161,8 +169,8 @@ export function AppSidebar() {
 
       <SidebarContent className="px-2">
         <SidebarGroup>
-          <SidebarGroupLabel className="text-sidebar-foreground/50 text-xs uppercase tracking-wider">
-            {!collapsed && 'Navigation'}
+          <SidebarGroupLabel className="text-sidebar-foreground/60 text-xs font-medium">
+            {!collapsed && 'Menu'}
           </SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
@@ -186,10 +194,10 @@ export function AppSidebar() {
                       to={item.url}
                       end={item.url === '/dashboard'}
                       onClick={() => handleNavClick(item)}
-                      className="flex items-center gap-3 px-3 py-2 rounded-lg transition-colors text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-accent"
-                      activeClassName={isNWRole ? "bg-[#1D44E8] text-white font-medium hover:bg-[#1D44E8] hover:text-white" : "bg-[#F07800] text-white font-medium hover:bg-[#F07800] hover:text-white"}
+                      className={NAV_LINK}
+                      activeClassName={NAV_ACTIVE}
                     >
-                      <item.icon className="h-5 w-5 flex-shrink-0" />
+                      <item.icon className="h-[18px] w-[18px] flex-shrink-0" strokeWidth={1.75} />
                       {!collapsed && <span className="flex-1">{itemTitle}</span>}
                       {unread > 0 && (
                         collapsed ? (
@@ -211,7 +219,7 @@ export function AppSidebar() {
 
         {filteredSettingsItems.length > 0 && (
           <SidebarGroup>
-            <SidebarGroupLabel className="text-sidebar-foreground/50 text-xs uppercase tracking-wider">
+            <SidebarGroupLabel className="text-sidebar-foreground/60 text-xs font-medium">
               {!collapsed && 'Administration'}
             </SidebarGroupLabel>
             <SidebarGroupContent>
@@ -225,10 +233,10 @@ export function AppSidebar() {
                     >
                       <NavLink 
                         to={item.url}
-                        className="flex items-center gap-3 px-3 py-2 rounded-lg transition-colors text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-accent"
-                        activeClassName="bg-sidebar-accent text-sidebar-foreground font-medium"
+                        className={NAV_LINK}
+                        activeClassName={NAV_ACTIVE}
                       >
-                        <item.icon className="h-5 w-5 flex-shrink-0" />
+                        <item.icon className="h-[18px] w-[18px] flex-shrink-0" strokeWidth={1.75} />
                         {!collapsed && <span>{item.title}</span>}
                       </NavLink>
                     </SidebarMenuButton>
@@ -240,12 +248,12 @@ export function AppSidebar() {
         )}
       </SidebarContent>
 
-      <SidebarFooter className="p-3 border-t border-sidebar-border">
+      <SidebarFooter className="p-3">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button 
               variant="ghost" 
-              className="w-full justify-start gap-3 h-auto py-2 px-2 hover:bg-sidebar-accent"
+              className={`w-full justify-start gap-3 h-auto rounded-2xl border border-sidebar-border bg-sidebar-accent shadow-[0_1px_2px_rgba(16,24,40,0.05)] hover:bg-sidebar-accent/80 ${collapsed ? 'p-1' : 'py-2.5 px-2.5'}`}
             >
               <Avatar className="h-9 w-9">
                 <AvatarImage src={user?.avatarUrl} alt={`${user?.firstName} ${user?.lastName}`} />
@@ -254,16 +262,16 @@ export function AppSidebar() {
                 </AvatarFallback>
               </Avatar>
               {!collapsed && (
-                <div className="flex-1 text-left">
-                  <p className="text-sm font-medium text-sidebar-foreground">
+                <div className="flex-1 min-w-0 text-left">
+                  <p className="truncate text-sm font-semibold text-sidebar-accent-foreground">
                     {user?.firstName} {user?.lastName}
                   </p>
-                  <p className="text-xs text-sidebar-foreground/60">
+                  <p className="truncate text-xs text-sidebar-foreground">
                     {roleConfig?.label}
                   </p>
                 </div>
               )}
-              {!collapsed && <ChevronDown className="h-4 w-4 text-sidebar-foreground/50" />}
+              {!collapsed && <ChevronsUpDown className="h-4 w-4 text-sidebar-foreground/60" />}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">

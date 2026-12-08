@@ -114,143 +114,115 @@
 }
 
 /* ═══════════════════════════════════════════════════
-   NEW WORLD TV — Brand Theme  (#1D44E8 deep blue)
-   Applied via [data-brand="nw"] on <html>
+   Thème commun « tableau de bord clair »
+   Fond gris clair, cartes blanches très arrondies, barre latérale claire.
+   Chaque marque ne change que la couleur d'accent (--primary).
    ═══════════════════════════════════════════════════ */
-[data-brand="nw"] {
-  --background: 229 40% 97%;
-  --foreground: 229 45% 10%;
+[data-brand] {
+  --background: 220 14% 96%;
+  --foreground: 222 47% 11%;
   --card: 0 0% 100%;
-  --card-foreground: 229 45% 10%;
+  --card-foreground: 222 47% 11%;
   --popover: 0 0% 100%;
-  --popover-foreground: 229 45% 10%;
+  --popover-foreground: 222 47% 11%;
+  --muted: 220 14% 96%;
+  --muted-foreground: 220 9% 46%;
+  --destructive: 0 72% 51%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 220 13% 91%;
+  --input: 220 13% 89%;
+  --radius: 0.875rem;
+
+  --success: 152 60% 40%;
+  --warning: 38 92% 50%;
+  --info: 200 80% 50%;
+
+  --sidebar-background: 220 14% 96%;
+  --sidebar-foreground: 220 9% 40%;
+  --sidebar-primary-foreground: 0 0% 100%;
+  --sidebar-accent: 0 0% 100%;
+  --sidebar-accent-foreground: 222 47% 11%;
+  --sidebar-border: 220 13% 89%;
+
+  /* Graphiques : barres neutres hachurées, dépenses en rose */
+  --chart-neutral: 220 10% 80%;
+  --chart-expense: 340 82% 76%;
+}
+
+[data-brand].dark {
+  --background: 224 18% 8%;
+  --foreground: 220 14% 94%;
+  --card: 224 16% 12%;
+  --card-foreground: 220 14% 94%;
+  --popover: 224 16% 12%;
+  --popover-foreground: 220 14% 94%;
+  --muted: 224 14% 16%;
+  --muted-foreground: 220 9% 62%;
+  --destructive: 0 62% 52%;
+  --border: 224 12% 20%;
+  --input: 224 12% 22%;
+
+  --sidebar-background: 224 18% 8%;
+  --sidebar-foreground: 220 9% 65%;
+  --sidebar-accent: 224 16% 14%;
+  --sidebar-accent-foreground: 220 14% 94%;
+  --sidebar-border: 224 12% 20%;
+
+  --chart-neutral: 224 12% 24%;
+  --chart-expense: 340 70% 62%;
+}
+
+/* NEW WORLD TV — accent bleu #1D44E8 */
+[data-brand="nw"] {
   --primary: 229 82% 51%;
   --primary-foreground: 0 0% 100%;
-  --secondary: 229 50% 88%;
-  --secondary-foreground: 229 82% 30%;
-  --muted: 229 25% 93%;
-  --muted-foreground: 229 20% 45%;
-  --accent: 229 82% 51%;
-  --accent-foreground: 0 0% 100%;
-  --destructive: 0 72% 51%;
-  --destructive-foreground: 0 0% 100%;
-  --border: 229 25% 87%;
-  --input: 229 25% 87%;
+  --secondary: 229 60% 95%;
+  --secondary-foreground: 229 82% 35%;
+  --accent: 229 60% 95%;
+  --accent-foreground: 229 82% 35%;
   --ring: 229 82% 51%;
-
-  --sidebar-background: 229 55% 12%;
-  --sidebar-foreground: 210 20% 92%;
-  --sidebar-primary: 229 82% 65%;
-  --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 229 55% 20%;
-  --sidebar-accent-foreground: 210 20% 92%;
-  --sidebar-border: 229 55% 22%;
-  --sidebar-ring: 229 82% 65%;
+  --sidebar-primary: 229 82% 51%;
+  --sidebar-ring: 229 82% 51%;
 }
-
 [data-brand="nw"].dark {
-  --background: 229 50% 7%;
-  --foreground: 210 20% 93%;
-  --card: 229 50% 10%;
-  --card-foreground: 210 20% 93%;
-  --popover: 229 50% 10%;
-  --popover-foreground: 210 20% 93%;
   --primary: 229 82% 62%;
-  --primary-foreground: 0 0% 100%;
-  --secondary: 229 50% 22%;
-  --secondary-foreground: 210 20% 92%;
-  --muted: 229 50% 15%;
-  --muted-foreground: 229 20% 58%;
-  --accent: 229 82% 62%;
-  --accent-foreground: 0 0% 100%;
-  --border: 229 50% 20%;
-  --input: 229 50% 20%;
+  --secondary: 229 40% 20%;
+  --secondary-foreground: 229 90% 85%;
+  --accent: 229 40% 20%;
+  --accent-foreground: 229 90% 85%;
   --ring: 229 82% 62%;
-
-  --sidebar-background: 229 65% 6%;
-  --sidebar-foreground: 210 20% 90%;
-  --sidebar-primary: 229 82% 68%;
-  --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 229 55% 14%;
-  --sidebar-accent-foreground: 210 20% 90%;
-  --sidebar-border: 229 55% 16%;
-  --sidebar-ring: 229 82% 68%;
+  --sidebar-primary: 229 82% 66%;
+  --sidebar-ring: 229 82% 66%;
 }
 
-/* ═══════════════════════════════════════════════════
-   MANDI'S @FRICA NETWORK — Brand Theme (#F07800 orange)
-   Applied via [data-brand="mandis"] on <html>
-   ═══════════════════════════════════════════════════ */
+/* MANDI'S @FRICA NETWORK — accent orange #F07800 */
 [data-brand="mandis"] {
-  --background: 30 30% 97%;
-  --foreground: 25 40% 10%;
-  --card: 0 0% 100%;
-  --card-foreground: 25 40% 10%;
-  --popover: 0 0% 100%;
-  --popover-foreground: 25 40% 10%;
   --primary: 30 100% 47%;
   --primary-foreground: 0 0% 100%;
-  --secondary: 120 55% 39%;
-  --secondary-foreground: 0 0% 100%;
-  --muted: 30 18% 93%;
-  --muted-foreground: 25 18% 45%;
-  --accent: 30 100% 47%;
-  --accent-foreground: 0 0% 100%;
-  --destructive: 0 72% 51%;
-  --destructive-foreground: 0 0% 100%;
-  --border: 30 18% 87%;
-  --input: 30 18% 87%;
+  --secondary: 30 100% 95%;
+  --secondary-foreground: 25 90% 32%;
+  --accent: 30 100% 95%;
+  --accent-foreground: 25 90% 32%;
   --ring: 30 100% 47%;
-
-  --sidebar-background: 240 4% 16%;
-  --sidebar-foreground: 30 10% 88%;
-  --sidebar-primary: 30 100% 55%;
-  --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 240 3% 22%;
-  --sidebar-accent-foreground: 30 10% 88%;
-  --sidebar-border: 240 3% 26%;
-  --sidebar-ring: 30 100% 55%;
+  --sidebar-primary: 30 100% 47%;
+  --sidebar-ring: 30 100% 47%;
 }
-
 [data-brand="mandis"].dark {
-  --background: 25 45% 7%;
-  --foreground: 30 20% 93%;
-  --card: 25 45% 10%;
-  --card-foreground: 30 20% 93%;
-  --popover: 25 45% 10%;
-  --popover-foreground: 30 20% 93%;
   --primary: 30 100% 55%;
-  --primary-foreground: 0 0% 100%;
-  --secondary: 120 55% 35%;
-  --secondary-foreground: 0 0% 100%;
-  --muted: 25 45% 15%;
-  --muted-foreground: 25 18% 58%;
-  --accent: 30 100% 55%;
-  --accent-foreground: 0 0% 100%;
-  --border: 25 45% 20%;
-  --input: 25 45% 20%;
+  --secondary: 28 50% 18%;
+  --secondary-foreground: 30 100% 80%;
+  --accent: 28 50% 18%;
+  --accent-foreground: 30 100% 80%;
   --ring: 30 100% 55%;
-
-  --sidebar-background: 240 4% 16%;
-  --sidebar-foreground: 30 10% 88%;
   --sidebar-primary: 30 100% 58%;
-  --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 240 3% 22%;
-  --sidebar-accent-foreground: 30 10% 88%;
-  --sidebar-border: 240 3% 26%;
   --sidebar-ring: 30 100% 58%;
 }
 
-/* ── Scrollbars ── */
-[data-brand="nw"] ::-webkit-scrollbar { width: 6px; height: 6px; }
-[data-brand="nw"] ::-webkit-scrollbar-track { background: hsl(229 55% 10%); }
-[data-brand="nw"] ::-webkit-scrollbar-thumb { background: hsl(229 82% 51% / 0.5); border-radius: 3px; }
-[data-brand="nw"] ::-webkit-scrollbar-thumb:hover { background: hsl(229 82% 51% / 0.8); }
-
-[data-brand="mandis"] ::-webkit-scrollbar { width: 6px; height: 6px; }
-[data-brand="mandis"] ::-webkit-scrollbar-track { background: #27272A; }
-[data-brand="mandis"] ::-webkit-scrollbar-thumb { background: #A6A09B; border-radius: 3px; }
-[data-brand="mandis"] ::-webkit-scrollbar-thumb:hover { background: #C4BEB9; }
+/* ── Barres de défilement discrètes ── */
+[data-brand] ::-webkit-scrollbar { width: 8px; height: 8px; }
+[data-brand] ::-webkit-scrollbar-track { background: transparent; }
+[data-brand] ::-webkit-scrollbar-thumb { background: hsl(var(--border)); border-radius: 999px; }
+[data-brand] ::-webkit-scrollbar-thumb:hover { background: hsl(var(--muted-foreground) / 0.5); }
 
 @layer utilities {
   .glass-effect {
@@ -258,12 +230,20 @@
   }
 
   .glass-card-premium {
-    @apply bg-card/90 backdrop-blur-xl border border-border/60 shadow-sm transition-all duration-300 hover:shadow-md hover:border-primary/30;
+    @apply bg-card border border-border shadow-none transition-all duration-300 hover:shadow-sm;
+  }
+
+  /* Hachures diagonales (barres neutres et parts « rupture » des graphiques) */
+  .bg-hatch {
+    background-image: repeating-linear-gradient(135deg, hsl(var(--chart-neutral)) 0 2px, transparent 2px 6px);
   }
   
+  /* Bouton principal : aplat de la couleur de marque, comme le modèle */
   .gradient-primary {
-    background: linear-gradient(135deg, hsl(var(--primary)) 0%, hsl(220 70% 45%) 100%);
+    background: hsl(var(--primary));
+    color: hsl(var(--primary-foreground));
   }
+  .gradient-primary:hover { background: hsl(var(--primary) / 0.9); }
   
   .gradient-accent {
     background: linear-gradient(135deg, hsl(var(--secondary)) 0%, hsl(160 60% 50%) 100%);

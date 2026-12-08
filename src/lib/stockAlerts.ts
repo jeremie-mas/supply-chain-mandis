@@ -57,11 +57,11 @@ export function isKitParaboleProduct(category?: string | null): boolean {
 }
 
 const INFO: Record<StockAlertLevel, Omit<StockAlertInfo, 'isAlert'>> = {
-  ok:        { level: 'ok',        label: 'OK',        variant: 'default',     className: 'bg-emerald-500 text-white' },
-  vigilance: { level: 'vigilance', label: 'Vigilance', variant: 'secondary',   className: 'bg-yellow-500 text-black' },
-  alerte:    { level: 'alerte',    label: 'Alerte',    variant: 'secondary',   className: 'bg-orange-500 text-white' },
-  urgence:   { level: 'urgence',   label: 'Urgence',   variant: 'destructive', className: 'bg-red-600 text-white' },
-  rupture:   { level: 'rupture',   label: 'Rupture',   variant: 'destructive', className: 'bg-red-700 text-white' },
+  ok:        { level: 'ok',        label: 'OK',        variant: 'default',     className: 'bg-emerald-50 text-emerald-700 hover:bg-emerald-50 dark:bg-emerald-500/15 dark:text-emerald-400' },
+  vigilance: { level: 'vigilance', label: 'Vigilance', variant: 'secondary',   className: 'bg-yellow-50 text-yellow-700 hover:bg-yellow-50 dark:bg-yellow-500/15 dark:text-yellow-400' },
+  alerte:    { level: 'alerte',    label: 'Alerte',    variant: 'secondary',   className: 'bg-orange-50 text-orange-700 hover:bg-orange-50 dark:bg-orange-500/15 dark:text-orange-400' },
+  urgence:   { level: 'urgence',   label: 'Urgence',   variant: 'destructive', className: 'bg-red-50 text-red-600 hover:bg-red-50 dark:bg-red-500/15 dark:text-red-400' },
+  rupture:   { level: 'rupture',   label: 'Rupture',   variant: 'destructive', className: 'bg-red-100 text-red-700 hover:bg-red-100 dark:bg-red-500/25 dark:text-red-300' },
 };
 
 /**
