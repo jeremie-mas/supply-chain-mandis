@@ -35,10 +35,10 @@ const ICONS: Record<AnomalyKind, any> = {
   stale_order: ShoppingCart,
 };
 
-const SEV_STYLES: Record<Severity, { badge: string; ring: string; label: string }> = {
-  critical: { badge: 'bg-red-500/10 text-red-600 border-red-500/30', ring: 'border-l-red-500', label: 'Critique' },
-  warning:  { badge: 'bg-amber-500/10 text-amber-600 border-amber-500/30', ring: 'border-l-amber-500', label: 'Attention' },
-  info:     { badge: 'bg-blue-500/10 text-blue-600 border-blue-500/30', ring: 'border-l-blue-500', label: 'Info' },
+const SEV_STYLES: Record<Severity, { badge: string; label: string }> = {
+  critical: { badge: 'bg-red-500/10 text-red-600 border-red-500/30', label: 'Critique' },
+  warning:  { badge: 'bg-amber-500/10 text-amber-600 border-amber-500/30', label: 'Attention' },
+  info:     { badge: 'bg-blue-500/10 text-blue-600 border-blue-500/30', label: 'Info' },
 };
 
 // Permissions: who can see/act on each kind of anomaly
@@ -260,7 +260,7 @@ const AnomalyRecommendations = () => {
               const Icon = ICONS[a.kind];
               const sty = SEV_STYLES[a.severity];
               return (
-                <div key={a.id} className={`p-3 rounded-lg bg-muted/30 border-l-4 ${sty.ring}`}>
+                <div key={a.id} className="p-3 rounded-lg bg-muted/30 border border-border/60">
                   <div className="flex items-start gap-3">
                     <div className="mt-0.5"><Icon className="h-4 w-4 text-muted-foreground" /></div>
                     <div className="flex-1 min-w-0">
