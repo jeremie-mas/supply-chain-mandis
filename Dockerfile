@@ -16,6 +16,14 @@ COPY mobile/pubspec.yaml mobile/pubspec.lock ./
 RUN flutter pub get
 COPY mobile/ ./
 RUN flutter build web --release --base-href /m/ --no-web-resources-cdn
+# Compression maximale faite une fois au build (brotli + gzip), servie telle quelle par Caddy :
+# le moteur et l'app pèsent ~10 Mo bruts, c'est ce qui fait l'écran blanc au premier chargement sur mobile.
+# Les fichiers .symbols ne servent qu'au débogage et ne sont jamais téléchargés par le navigateur.
+RUN apt-get update && apt-get install -y --no-install-recommends brotli && rm -rf /var/lib/apt/lists/* \
+ && find build/web -name '*.symbols' -delete \
+ && find build/web -type f \( -name '*.js' -o -name '*.wasm' -o -name '*.json' -o -name '*.html' \
+      -o -name '*.otf' -o -name '*.ttf' -o -name '*.bin' \) \
+      -exec gzip -k -9 {} \; -exec brotli -k -q 11 {} \;
 
 FROM caddy:2-alpine
 COPY deploy/Caddyfile /etc/caddy/Caddyfile

@@ -41,7 +41,10 @@
 		@shell path /m/ /m/index.html /m/flutter_bootstrap.js /m/flutter_service_worker.js /m/manifest.json
 		header @shell Cache-Control "no-cache"
 		try_files {path} /m/index.html
-		file_server
+		# Fichiers .br / .gz préparés au build (voir Dockerfile)
+		file_server {
+			precompressed br gzip
+		}
 	}
 
 	# Application React (routes du front renvoyées vers index.html)
